@@ -79,3 +79,37 @@ def test_actuated_bounds_only_the_green_phases(tmp_path) -> None:
             assert (phase.get("minDur"), phase.get("maxDur")) == ("10", "30")
             assert 10 <= int(phase.get("duration")) <= 30
         assert not any("y" in p.get("state") for p in bounded)
+
+
+JUNCTION_BY_ID = {junction.tls_id: junction for junction in read_junctions(NETWORK_FILE)}
+
+
+def test_a_short_approach_includes_every_lane_of_the_edge_behind_it() -> None:
+    """netconvert left a 0.2 m lane at this stop line; its queue forms on the edge behind."""
+    junction = JUNCTION_BY_ID["cluster_772156519_772183645"]
+    assert junction.approach("61944113#0_0") == (
+        "61944113#0_0",
+        "61948349#0_0",
+        "61948349#0_1",
+        "61948349#0_2",
+        ":772148060_0_0",  # where the first vehicle of the queue stands
+    )
+
+
+def test_a_long_approach_is_just_its_lane() -> None:
+    junction = JUNCTION_BY_ID["cluster_772070536_772172281"]
+    assert junction.approach("61946898#0_0") == ("61946898#0_0",)
+
+
+def test_an_approach_stops_at_the_previous_traffic_light() -> None:
+    """A signalised mid-block crossing sits 23 m upstream of this junction."""
+    junction = JUNCTION_BY_ID["cluster_6510829335_772038986"]
+    assert junction.approach("356345944#3_0") == ("356345944#3_0",)
+
+
+def test_approaches_never_include_another_stop_line() -> None:
+    stop_lines = {link.incoming for j in JUNCTION_BY_ID.values() for link in j.links}
+    for junction in JUNCTION_BY_ID.values():
+        for link in junction.links:
+            upstream = set(junction.approach(link.incoming)) - {link.incoming}
+            assert not upstream & stop_lines

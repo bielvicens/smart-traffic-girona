@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from girona_traffic.scenarios import NETWORK_FILE
@@ -15,16 +15,84 @@ from girona_traffic.signals import (
     transition_states,
 )
 
+# netconvert leaves lanes of a few metres at some stop lines: their queue forms further back.
+APPROACH_METRES = 50.0
+
+
+@dataclass(frozen=True)
+class Link:
+    index: int  # position in the signal state string
+    incoming: str
+    outgoing: str
+
 
 @dataclass(frozen=True)
 class Junction:
     tls_id: str
     greens: tuple[str, ...]
     green_durations: tuple[int, ...]
+    links: tuple[Link, ...]
+    approaches: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def approach(self, lane: str) -> tuple[str, ...]:
+        """The lanes where the queue of the stop-line lane `lane` stands."""
+        return self.approaches.get(lane, (lane,))
 
 
 def is_green_phase(state: str) -> bool:
     return ("G" in state or "g" in state) and "y" not in state
+
+
+def _read_approaches(root: ElementTree.Element) -> dict[str, tuple[str, ...]]:
+    """Extend each signalised lane to `APPROACH_METRES` with the edges behind it.
+
+    Every lane of an edge behind is taken, because vehicles also queue on lanes from which
+    they still have to change, and so are the junction-internal lanes in between. Turnarounds
+    and other traffic lights are not crossed.
+    """
+    edges = {
+        edge.get("id"): {lane.get("id"): float(lane.get("length")) for lane in edge.findall("lane")}
+        for edge in root.findall("edge")
+        if edge.get("function") != "internal"
+    }
+    lengths = {lane: length for lanes in edges.values() for lane, length in lanes.items()}
+    stop_lines = set()
+    behind: dict[str, set[str]] = {}
+    via: dict[str, set[str]] = {}  # lane -> internal lanes leading into it
+    internal_next = {
+        f"{c.get('from')}_{c.get('fromLane')}": c.get("via")
+        for c in root.findall("connection")
+        if c.get("from").startswith(":") and c.get("via")
+    }
+    for connection in root.findall("connection"):
+        if connection.get("from") not in edges:
+            continue
+        lane = f"{connection.get('to')}_{connection.get('toLane')}"
+        if connection.get("tl"):
+            stop_lines.add(f"{connection.get('from')}_{connection.get('fromLane')}")
+        elif connection.get("dir") != "t":
+            behind.setdefault(lane, set()).add(connection.get("from"))
+            internal = connection.get("via")
+            while internal:
+                via.setdefault(lane, set()).add(internal)
+                internal = internal_next.get(internal)
+
+    approaches = {}
+    for stop_line in stop_lines:
+        found: set[str] = set()
+        frontier = [([stop_line], lengths[stop_line])]
+        while frontier:
+            lanes, metres = frontier.pop()
+            if metres >= APPROACH_METRES:
+                continue
+            found.update(x for lane in lanes for x in via.get(lane, ()))
+            for edge in sorted({edge for lane in lanes for edge in behind.get(lane, ())}):
+                new = [lane for lane in edges[edge] if lane not in found and lane not in stop_lines]
+                if new:
+                    found.update(new)
+                    frontier.append((new, metres + lengths[new[0]]))
+        approaches[stop_line] = (stop_line, *sorted(found))
+    return approaches
 
 
 def read_junctions(network: Path = NETWORK_FILE) -> tuple[Junction, ...]:
@@ -32,16 +100,31 @@ def read_junctions(network: Path = NETWORK_FILE) -> tuple[Junction, ...]:
 
     Traffic lights with a single green phase keep the program imported with the network.
     """
+    root = ElementTree.parse(network).getroot()
+    links: dict[str, list[Link]] = {}
+    for connection in root.findall("connection"):
+        if tls_id := connection.get("tl"):
+            links.setdefault(tls_id, []).append(
+                Link(
+                    index=int(connection.get("linkIndex")),
+                    incoming=f"{connection.get('from')}_{connection.get('fromLane')}",
+                    outgoing=f"{connection.get('to')}_{connection.get('toLane')}",
+                )
+            )
+    approaches = _read_approaches(root)
     junctions = []
-    for logic in ElementTree.parse(network).getroot().findall("tlLogic"):
+    for logic in root.findall("tlLogic"):
         phases = [p for p in logic.findall("phase") if is_green_phase(p.get("state"))]
         if len(phases) < 2:
             continue
+        own_links = tuple(sorted(links[logic.get("id")], key=lambda link: link.index))
         junctions.append(
             Junction(
                 tls_id=logic.get("id"),
                 greens=tuple(p.get("state") for p in phases),
                 green_durations=tuple(int(p.get("duration")) for p in phases),
+                links=own_links,
+                approaches={link.incoming: approaches[link.incoming] for link in own_links},
             )
         )
     return tuple(sorted(junctions, key=lambda junction: junction.tls_id))

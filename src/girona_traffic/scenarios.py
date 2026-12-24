@@ -43,6 +43,7 @@ class Scenario:
     fringe_factor: str
     min_distance_meters: int
     incident: Incident | None = None
+    routes: Path | None = None  # fixed demand file, used instead of generating one
 
     def route_file_for_seed(self, seed: int) -> Path:
         return SIMULATION_DIRECTORY / "generated" / f"{self.name}_seed_{seed}.rou.xml"
@@ -154,16 +155,28 @@ def validate_scenario(scenario: Scenario) -> None:
 
 def generate_scenario_for_seed(name: str, seed: int, force: bool = False) -> Scenario:
     scenario = load_scenario(name)
+    ensure_route_file(scenario, seed, force)
+    return scenario
+
+
+def ensure_route_file(scenario: Scenario, seed: int, force: bool = False) -> Path:
+    """Return the demand file of `scenario` for `seed`, generating it if missing or stale."""
     if not NETWORK_FILE.exists():
         raise FileNotFoundError(f"SUMO network not found: {NETWORK_FILE}")
 
-    route_file = scenario.route_file_for_seed(seed)
-    newest_source = max(NETWORK_FILE.stat().st_mtime, scenario_config_path(name).stat().st_mtime)
-    if force or not route_file.exists() or route_file.stat().st_mtime < newest_source:
-        generate_route_file(scenario, route_file, seed)
     if scenario.incident and (force or not scenario.additional_file.exists()):
         generate_incident_file(scenario)
-    return scenario
+    if scenario.routes:
+        return scenario.routes
+
+    route_file = scenario.route_file_for_seed(seed)
+    config_file = scenario_config_path(scenario.name)
+    newest_source = max(
+        file.stat().st_mtime for file in (NETWORK_FILE, config_file) if file.exists()
+    )
+    if force or not route_file.exists() or route_file.stat().st_mtime < newest_source:
+        generate_route_file(scenario, route_file, seed)
+    return route_file
 
 
 def generate_route_file(scenario: Scenario, output_file: Path, seed: int) -> None:
