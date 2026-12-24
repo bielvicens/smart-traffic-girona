@@ -8,12 +8,12 @@ from pathlib import Path
 import traci
 import traci.constants as tc
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SIMULATION_SOURCE = PROJECT_ROOT / "src" / "simulation"
-sys.path.insert(0, str(SIMULATION_SOURCE))
-
-from run_simulation import find_sumo_binary
-from scenarios import available_scenarios, generate_scenario_for_seed
+from girona_traffic.scenarios import (
+    PROJECT_ROOT,
+    available_scenarios,
+    generate_scenario_for_seed,
+)
+from girona_traffic.sumo_backend import find_sumo_binary
 
 DEFAULT_OUTPUT = PROJECT_ROOT / "data" / "processed" / "traffic_observations.csv"
 SAMPLE_INTERVAL_SECONDS = 60

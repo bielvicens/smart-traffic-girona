@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 
-from dataset import SupervisedDataset, feature_column_name
+from girona_traffic.prediction.dataset import SupervisedDataset, feature_column_name
 
 
 def persistence_predictions(dataset: SupervisedDataset) -> np.ndarray:

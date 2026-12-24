@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from girona_traffic.scenarios import PROJECT_ROOT
+
 DEFAULT_PREDICTIONS = PROJECT_ROOT / "experiments" / "prediction" / "predictions.csv"
 DEFAULT_METRICS = PROJECT_ROOT / "experiments" / "prediction" / "metrics.csv"
 DEFAULT_PLOT = PROJECT_ROOT / "experiments" / "prediction" / "model_comparison.png"

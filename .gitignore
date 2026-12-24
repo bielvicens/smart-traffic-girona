@@ -42,3 +42,8 @@ simulation/generated/
 models/**
 experiments/**/artifacts/
 experiments/**/runs/
+
+# Packaging
+*.egg-info/
+build/
+dist/

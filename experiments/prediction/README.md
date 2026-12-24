@@ -24,10 +24,10 @@ The simulation seed is fixed at `42` so that variation is attributable to the ge
 ## Reproduce
 
 ```powershell
-.\.venv\Scripts\python.exe src\prediction\data_collector.py --seeds 5 --base-seed 42
-.\.venv\Scripts\python.exe src\prediction\train_tree.py
-.\.venv\Scripts\python.exe src\prediction\train_lstm.py
-.\.venv\Scripts\python.exe src\prediction\evaluate.py
+.\.venv\Scripts\python.exe -m girona_traffic.prediction.data_collector --seeds 5 --base-seed 42
+.\.venv\Scripts\python.exe -m girona_traffic.prediction.train_tree
+.\.venv\Scripts\python.exe -m girona_traffic.prediction.train_lstm
+.\.venv\Scripts\python.exe -m girona_traffic.prediction.evaluate
 ```
 
 ## Results
