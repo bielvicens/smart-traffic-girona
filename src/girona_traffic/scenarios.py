@@ -44,10 +44,6 @@ class Scenario:
     min_distance_meters: int
     incident: Incident | None = None
 
-    @property
-    def route_file(self) -> Path:
-        return SIMULATION_DIRECTORY / f"{self.name}.rou.xml"
-
     def route_file_for_seed(self, seed: int) -> Path:
         return SIMULATION_DIRECTORY / "generated" / f"{self.name}_seed_{seed}.rou.xml"
 
@@ -84,21 +80,6 @@ def available_scenarios() -> list[str]:
 
 def scenario_config_path(name: str) -> Path:
     return CONFIG_DIRECTORY / f"{name}.json"
-
-
-def scenario_is_current(scenario: Scenario) -> bool:
-    required_files = [scenario.route_file, scenario_config_path(scenario.name)]
-    if scenario.additional_file:
-        required_files.append(scenario.additional_file)
-
-    if any(not file.exists() for file in required_files):
-        return False
-
-    generated_files = [scenario.route_file]
-    if scenario.additional_file:
-        generated_files.append(scenario.additional_file)
-    newest_source = max(NETWORK_FILE.stat().st_mtime, scenario_config_path(scenario.name).stat().st_mtime)
-    return all(file.stat().st_mtime >= newest_source for file in generated_files)
 
 
 def load_scenario(name: str) -> Scenario:
@@ -169,18 +150,6 @@ def validate_scenario(scenario: Scenario) -> None:
             raise ValueError("Incident must end within the scenario duration.")
         if not scenario.incident.notification_edges:
             raise ValueError("An incident needs at least one notification edge.")
-
-
-def generate_scenario(name: str, force: bool = False) -> Scenario:
-    scenario = load_scenario(name)
-    if not NETWORK_FILE.exists():
-        raise FileNotFoundError(f"SUMO network not found: {NETWORK_FILE}")
-
-    if force or not scenario_is_current(scenario):
-        generate_route_file(scenario, scenario.route_file, scenario.seed)
-        if scenario.incident:
-            generate_incident_file(scenario)
-    return scenario
 
 
 def generate_scenario_for_seed(name: str, seed: int, force: bool = False) -> Scenario:
@@ -301,7 +270,7 @@ def parse_args() -> argparse.Namespace:
         "--seed",
         type=int,
         default=None,
-        help="Generate a seed-specific route file under simulation/generated/.",
+        help="Demand seed (default: the seed in the scenario file).",
     )
     parser.add_argument(
         "--force", action="store_true", help="Regenerate existing scenario inputs."
@@ -311,12 +280,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    if args.seed is None:
-        scenario = generate_scenario(args.scenario, force=args.force)
-        route_file = scenario.route_file
-    else:
-        scenario = generate_scenario_for_seed(args.scenario, args.seed, force=args.force)
-        route_file = scenario.route_file_for_seed(args.seed)
+    seed = load_scenario(args.scenario).seed if args.seed is None else args.seed
+    scenario = generate_scenario_for_seed(args.scenario, seed, force=args.force)
+    route_file = scenario.route_file_for_seed(seed)
     print(f"scenario={scenario.name}")
     print(f"route_file={route_file.relative_to(PROJECT_ROOT)}")
     if scenario.additional_file:

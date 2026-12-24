@@ -4,15 +4,22 @@ import argparse
 import sys
 from pathlib import Path
 
-import numpy as np
 from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 
-from baselines import historical_mean_predictions, persistence_predictions
-from dataset import build_supervised_dataset, load_observations, test_frame, tree_matrices
-from evaluate import write_predictions
+from girona_traffic.prediction.baselines import (
+    historical_mean_predictions,
+    persistence_predictions,
+)
+from girona_traffic.prediction.dataset import (
+    build_supervised_dataset,
+    load_observations,
+    test_frame,
+    tree_matrices,
+)
+from girona_traffic.prediction.evaluate import write_predictions
+from girona_traffic.scenarios import PROJECT_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OBSERVATIONS = PROJECT_ROOT / "data" / "processed" / "traffic_observations.csv"
 DEFAULT_PREDICTIONS = PROJECT_ROOT / "experiments" / "prediction" / "predictions.csv"
 

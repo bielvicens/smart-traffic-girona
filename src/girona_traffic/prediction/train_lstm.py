@@ -10,10 +10,15 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from dataset import build_supervised_dataset, load_observations, lstm_matrices, test_frame
-from evaluate import write_predictions
+from girona_traffic.prediction.dataset import (
+    build_supervised_dataset,
+    load_observations,
+    lstm_matrices,
+    test_frame,
+)
+from girona_traffic.prediction.evaluate import write_predictions
+from girona_traffic.scenarios import PROJECT_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OBSERVATIONS = PROJECT_ROOT / "data" / "processed" / "traffic_observations.csv"
 DEFAULT_PREDICTIONS = PROJECT_ROOT / "experiments" / "prediction" / "predictions.csv"
 DEFAULT_MODEL = PROJECT_ROOT / "experiments" / "prediction" / "lstm.pt"
