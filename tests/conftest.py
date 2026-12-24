@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,6 +19,9 @@ def libsumo_available() -> None:
     try:
         load_backend("libsumo")
     except ImportError as error:
+        # libsumo is a dependency: in CI a skip would hide every integration test
+        if os.environ.get("CI"):
+            raise
         pytest.skip(f"libsumo cannot be loaded: {error}")
 
 
