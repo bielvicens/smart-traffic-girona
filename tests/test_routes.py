@@ -9,6 +9,7 @@ from conftest import SMALL_ROUTES
 
 from girona_traffic.routes import (
     SPLITS,
+    freeze_routes,
     prepare_routes,
     route_jobs,
     unique_jobs,
@@ -80,3 +81,19 @@ def test_demand_must_match_the_manifest(tmp_path) -> None:
     manifest.write_text(text.replace(rows(manifest)[0]["sha256"], "0" * 64), encoding="utf-8")
     with pytest.raises(RuntimeError, match="differs from the manifest"):
         verify_routes([("dev", scenario, 1)], manifest, workers=1)
+
+
+def test_demand_is_recorded_the_first_time_and_only_verified_afterwards(tmp_path) -> None:
+    """The test demand enters the manifest once; regenerating it must give the same files."""
+    scenario = replace(load_scenario("normal"), routes=SMALL_ROUTES)
+    manifest = tmp_path / "routes.csv"
+    jobs = [("dev", scenario, 1)]
+
+    freeze_routes(jobs, manifest, workers=1)
+    assert [r["seed"] for r in rows(manifest)] == ["1"]
+
+    text = manifest.read_text(encoding="utf-8")
+    manifest.write_text(text.replace(rows(manifest)[0]["sha256"], "0" * 64), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="differs from the manifest"):
+        freeze_routes(jobs, manifest, workers=1)
+    assert rows(manifest)[0]["sha256"] == "0" * 64  # verification never rewrites

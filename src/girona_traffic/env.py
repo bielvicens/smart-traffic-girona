@@ -179,6 +179,7 @@ class TrafficEnv:
         output_dir: Path | None = None,
         *,
         program: Path | None = None,
+        fcd: tuple[Path, int] | None = None,
     ) -> JunctionState:
         """Start a run. `output_dir` turns on the evaluation outputs, written on `close`."""
         self.close()
@@ -194,6 +195,7 @@ class TrafficEnv:
                 additional_files=additional,
                 rerouting=scenario.incident is not None,
                 output_dir=output_dir,
+                fcd=fcd,
             ),
         )
         self._horizon = scenario.duration_seconds

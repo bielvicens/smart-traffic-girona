@@ -108,3 +108,12 @@ def verify_routes(jobs: list[Job], manifest: Path, workers: int = 4) -> None:
             raise RuntimeError(f"Demand '{name}' is not in the manifest {manifest}.")
         if row["sha256"] != expected[_key(row)]["sha256"]:
             raise RuntimeError(f"Demand '{name}' differs from the manifest: {row['file']}.")
+
+
+def freeze_routes(jobs: list[Job], manifest: Path, workers: int = 4) -> None:
+    """Record the demand in `manifest` if none of it is there yet; otherwise verify it."""
+    recorded = _read_manifest(manifest)
+    if any((split, scenario.name, seed) in recorded for split, scenario, seed in jobs):
+        verify_routes(jobs, manifest, workers)
+    else:
+        prepare_routes(jobs, manifest, workers)

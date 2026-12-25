@@ -60,8 +60,12 @@ def sumo_arguments(
     additional_files: tuple[Path, ...] = (),
     rerouting: bool = False,
     output_dir: Path | None = None,
+    fcd: tuple[Path, int] | None = None,
 ) -> list[str]:
-    """SUMO options for one run. Outputs and emissions are only produced with `output_dir`."""
+    """SUMO options for one run. Outputs and emissions are only produced with `output_dir`.
+
+    `fcd` is a file for the vehicle positions and the second at which to start writing them.
+    """
     arguments = [
         "--net-file",
         str(NETWORK_FILE),
@@ -86,6 +90,9 @@ def sumo_arguments(
         arguments += ["--additional-files", ",".join(str(file) for file in additional_files)]
     if rerouting:
         arguments += ["--device.rerouting.mode", "8"]
+    if fcd is not None:
+        path, begin = fcd
+        arguments += ["--fcd-output", str(path), "--device.fcd.begin", str(begin)]
     if output_dir is not None:
         arguments += [
             "--tripinfo-output",
