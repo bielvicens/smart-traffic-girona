@@ -90,3 +90,14 @@ def test_vehicles_behind_a_short_approach_are_counted_once() -> None:
     assert phase_features(first, lanes)[:4] == pytest.approx([0.4, 0.4, 0.5, 0.8])
     # "up" counts once, on the priority lane: 1.0 * (4 - 0.5) + 0.5 * (0 - 1)
     assert phase_pressure(first, lanes) == pytest.approx(3.0)
+
+
+def test_pressure_can_count_vehicles() -> None:
+    lanes = readings(TOY)
+    lanes["in_a"] = LaneReading(halting=0, vehicles=4, waiting=0.0, occupancy=0.0)
+    lanes["out_a"] = LaneReading(halting=0, vehicles=2, waiting=0.0, occupancy=0.0)
+    first, _ = phase_lanes(TOY)
+
+    assert phase_pressure(first, lanes) == 0
+    # in_a: 4 - mean(2, 0) = 3 with priority; in_b: 0 - 2 = -2, permissive
+    assert phase_pressure(first, lanes, "vehicles") == pytest.approx(3 - 0.5 * 2)

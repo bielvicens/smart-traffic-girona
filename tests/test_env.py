@@ -25,7 +25,7 @@ def test_reset_describes_ten_junctions(env, small_scenario) -> None:
     state = env.reset(small_scenario, seed=7)
     assert state.features.shape == (10, 3, 7)
     assert state.features.dtype == state.pressure.dtype == np.float32
-    assert state.pressure.shape == state.mask.shape == (10, 3)
+    assert state.pressure.shape == state.mask.shape == state.vehicle_pressure.shape == (10, 3)
     # no junction may switch before ten seconds of green
     assert state.mask.sum(axis=1).tolist() == [1] * 10
     assert state.mask[:, 0].all()

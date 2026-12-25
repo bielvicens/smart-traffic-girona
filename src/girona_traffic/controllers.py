@@ -15,3 +15,28 @@ class Controller(Protocol):
     def act(self, state: JunctionState) -> np.ndarray:
         """One phase index per junction."""
         ...
+
+
+CURRENT_PHASE_FEATURE = 5
+
+
+class MaxPressure:
+    """Serve the phase with most pressure, if it beats the current one by more than `theta`."""
+
+    name = "max_pressure"
+
+    def __init__(self, theta: float = 0.0, count: str = "halting") -> None:
+        fields = {"halting": "pressure", "vehicles": "vehicle_pressure"}
+        if count not in fields:
+            raise ValueError(f"count must be one of {tuple(fields)}, got {count!r}.")
+        self.theta = theta
+        self.count = count
+        self._field = fields[count]
+
+    def act(self, state: JunctionState) -> np.ndarray:
+        current = state.features[:, :, CURRENT_PHASE_FEATURE].argmax(axis=1)
+        pressure = np.where(state.mask, getattr(state, self._field), -np.inf)
+        best = pressure.argmax(axis=1)
+        junctions = np.arange(len(current))
+        gain = pressure[junctions, best] - pressure[junctions, current]
+        return np.where(gain > self.theta, best, current)

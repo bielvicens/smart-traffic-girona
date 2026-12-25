@@ -36,3 +36,14 @@
   times the factor, so large factors barely change the proportions.
 - Test demand is not generated yet. Generate it after the protocol commit with
   `python scripts/prepare_routes.py --splits test`.
+
+## Baseline tuning (development seeds 15000-15002; `low`, `normal`, `peak`, `variable`)
+
+- Mean waiting time of the winners: max-pressure (theta 0, halted vehicles) 11.3 s, actuated
+  (max gap 4 s, max duration 60 s) 13.7 s, fixed (42 s cycle) 22.4 s. The imported plan gives 31.8 s.
+- The fixed-time winner is the shortest cycle possible with three phases and a 10 s minimum green,
+  and the actuated winner sits at the largest max gap tried (max gap 3 and 4 differ by 0.03 s).
+- Max-pressure with theta of 1 or 2, or counting all vehicles, starves movements: with theta above 0
+  single vehicles wait over an hour and some never finish. The winner does not (longest wait 104 s).
+  The full grid, with `unfinished` and `waiting_max`, is in `experiments/control/tuning.csv`. No
+  maximum green was added.
