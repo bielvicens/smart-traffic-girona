@@ -31,17 +31,76 @@ def bootstrap_change(
     resampled whole, with all their scenarios, and jointly for both sides.
     """
     treatment, reference = np.asarray(treatment, float), np.asarray(reference, float)
+    low, high = np.percentile(
+        resampled_changes(treatment, reference, n, seed), CONFIDENCE_PERCENTILES
+    )
+    estimate = (treatment.mean(axis=0) / reference.mean(axis=0) - 1).mean() * 100
+    return float(estimate), float(low), float(high)
+
+
+def _resample(
+    treatment: np.ndarray, reference: np.ndarray, n: int, seed: int, same_weights: bool = False
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Both sides averaged over resampled training runs, and the resampled demand seeds.
+
+    With `same_weights`, run i of one side is run i of the other and they are drawn together.
+    """
     generator = np.random.default_rng(seed)
     demands = treatment.shape[1]
     columns = generator.integers(demands, size=(n, demands))
     runs = generator.integers(len(treatment), size=(n, len(treatment)))
     reference_runs = generator.integers(len(reference), size=(n, len(reference)))
+    if same_weights:
+        reference_runs = runs
+    return (
+        treatment[runs].mean(axis=1),
+        reference[reference_runs].mean(axis=1),
+        columns[:, :, None],
+    )
 
-    ratio = treatment[runs].mean(axis=1) / reference[reference_runs].mean(axis=1)
-    changes = np.take_along_axis(ratio, columns[:, :, None], axis=1).mean(axis=(1, 2))
-    low, high = np.percentile((changes - 1) * 100, CONFIDENCE_PERCENTILES)
-    estimate = (treatment.mean(axis=0) / reference.mean(axis=0) - 1).mean() * 100
-    return float(estimate), float(low), float(high)
+
+def resampled_changes(
+    treatment: np.ndarray, reference: np.ndarray, n: int = 10_000, seed: int = 0
+) -> np.ndarray:
+    """The bootstrap draws of `bootstrap_change`, in percent."""
+    ours, theirs, columns = _resample(treatment, reference, n, seed)
+    changes = np.take_along_axis(ours / theirs, columns, axis=1).mean(axis=(1, 2))
+    return (changes - 1) * 100
+
+
+def resampled_ratios_of_means(
+    treatment: np.ndarray, reference: np.ndarray, n: int = 10_000, seed: int = 0
+) -> tuple[float, np.ndarray]:
+    """Percentage change of the mean over demand seeds, averaged over scenarios, and its draws.
+
+    `bootstrap_change` averages one ratio per demand seed. When a rare episode locks and waits
+    tens of times longer, that average grows without limit if the treatment locks, but a lock of
+    the reference lowers it by 100 % at most: two identical controllers do not come out equal.
+    """
+    ours, theirs, columns = _resample(treatment, reference, n, seed)
+    ours = np.take_along_axis(ours, columns, axis=1).mean(axis=1)
+    theirs = np.take_along_axis(theirs, columns, axis=1).mean(axis=1)
+    estimate = treatment.mean(axis=(0, 1)) / reference.mean(axis=(0, 1))
+    return float((estimate.mean() - 1) * 100), ((ours / theirs).mean(axis=1) - 1) * 100
+
+
+def resampled_differences(
+    treatment: np.ndarray,
+    reference: np.ndarray,
+    same_weights: bool = False,
+    n: int = 10_000,
+    seed: int = 0,
+) -> tuple[float, np.ndarray]:
+    """Difference of two rates in percentage points, and its bootstrap draws."""
+    ours, theirs, columns = _resample(treatment, reference, n, seed, same_weights)
+    draws = np.take_along_axis(ours - theirs, columns, axis=1).mean(axis=(1, 2)) * 100
+    return float((treatment.mean() - reference.mean()) * 100), draws
+
+
+def two_sided_pvalue(draws: np.ndarray) -> float:
+    """Bootstrap p-value of no effect: twice the share of draws on the less likely side of zero."""
+    beyond = min((draws <= 0).sum(), (draws >= 0).sum())
+    return float(min(1.0, 2 * (beyond + 1) / (len(draws) + 1)))
 
 
 def holm(pvalues) -> np.ndarray:

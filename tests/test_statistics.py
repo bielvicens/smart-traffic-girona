@@ -8,6 +8,10 @@ from girona_traffic.statistics import (
     hierarchical_bootstrap,
     holm,
     paired_wilcoxon,
+    resampled_changes,
+    resampled_differences,
+    resampled_ratios_of_means,
+    two_sided_pvalue,
 )
 
 
@@ -84,3 +88,50 @@ def test_paired_wilcoxon_is_two_sided_and_handles_no_difference() -> None:
     assert paired_wilcoxon(a + 1, a) == pytest.approx(2 / 2**8)
     assert paired_wilcoxon(a - 1, a) == pytest.approx(2 / 2**8)
     assert paired_wilcoxon(a, a) == 1.0
+
+
+def test_the_resampled_changes_are_those_behind_the_interval() -> None:
+    generator = np.random.default_rng(3)
+    treatment, reference = generator.gamma(5, size=(3, 10, 2)), generator.gamma(5, size=(1, 10, 2))
+
+    _, low, high = bootstrap_change(treatment, reference, n=500)
+    changes = resampled_changes(treatment, reference, n=500)
+
+    assert np.percentile(changes, (2.5, 97.5)) == pytest.approx((low, high))
+
+
+def test_a_rare_gridlock_does_not_favour_either_side_in_the_ratio_of_means() -> None:
+    """The mean of ratios does: a locked reference can lower a ratio by 100 % at most."""
+    reference = np.full((1, 20, 1), 10.0)
+    reference[0, 0] = 2000
+    treatment = np.full((1, 20, 1), 10.0)
+    treatment[0, 1] = 2000
+
+    estimate, draws = resampled_ratios_of_means(treatment, reference, n=2000)
+    assert estimate == pytest.approx(0)
+    assert np.mean(draws > 0) == pytest.approx(np.mean(draws < 0), abs=0.05)
+    assert bootstrap_change(treatment, reference, n=10)[0] > 900
+
+
+def test_differences_of_rates_are_in_percentage_points() -> None:
+    treatment, reference = np.zeros((5, 20, 1)), np.zeros((5, 20, 1))
+    reference[:, ::2] = 1
+
+    estimate, draws = resampled_differences(treatment, reference, n=500)
+
+    assert estimate == pytest.approx(-50)
+    assert draws.max() < 0
+
+
+def test_runs_with_the_same_weights_are_resampled_together() -> None:
+    runs = np.arange(5.0)[:, None, None] * np.ones((1, 20, 1))
+
+    assert resampled_differences(runs, runs, same_weights=True, n=200)[1].tolist() == [0] * 200
+    assert resampled_differences(runs, runs, n=200)[1].std() > 0
+
+
+def test_the_pvalue_counts_the_draws_on_the_other_side_of_zero() -> None:
+    draws = np.array([-1.0] * 97 + [1.0] * 2)
+    assert two_sided_pvalue(draws) == pytest.approx(2 * 3 / 100)
+    assert two_sided_pvalue(-draws) == pytest.approx(2 * 3 / 100)
+    assert two_sided_pvalue(np.zeros(99)) == 1.0

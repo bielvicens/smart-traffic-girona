@@ -22,7 +22,7 @@ TRAINING_SEEDS = tuple(range(10000, 10120))
 NORMAL_ONLY_SEEDS = tuple(range(10000, 10120))  # ablation A2, as many as TRAINING_SEEDS
 DEVELOPMENT_SEEDS = (15000, 15001, 15002)
 TEST_SEEDS = tuple(range(20000, 20020))  # not to be used before the protocol is committed
-CONFIRMATION_SEEDS = tuple(range(30000, 30020))  # only through scripts/confirm.py
+CONFIRMATION_SEEDS = tuple(range(30000, 30050))  # only through scripts/confirm.py
 SPLITS = ("train", "normal_only", "dev", "test")
 MANIFEST_COLUMNS = ("split", "scenario", "seed", "vehicles", "file", "sha256")
 
