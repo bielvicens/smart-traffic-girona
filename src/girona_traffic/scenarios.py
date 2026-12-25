@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
 import json
 import os
 import shutil
@@ -15,6 +17,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIRECTORY = PROJECT_ROOT / "configs" / "scenarios"
 SIMULATION_DIRECTORY = PROJECT_ROOT / "simulation"
 NETWORK_FILE = SIMULATION_DIRECTORY / "girona_gran_via_eixample.net.xml"
+# Part of every demand file name: bump it when the generation below changes.
+GENERATOR_VERSION = 2
+# A departure position is drawn anywhere on the origin edge. On an edge shorter than a
+# vehicle plus its minimum gap, the vehicle is inserted on top of another one.
+MIN_ORIGIN_METRES = 7.5
 
 
 @dataclass(frozen=True)
@@ -46,13 +53,28 @@ class Scenario:
     routes: Path | None = None  # fixed demand file, used instead of generating one
 
     def route_file_for_seed(self, seed: int) -> Path:
-        return SIMULATION_DIRECTORY / "generated" / f"{self.name}_seed_{seed}.rou.xml"
+        # the signature keeps a cached file from being reused for a different demand
+        parameters = (
+            GENERATOR_VERSION,
+            _network_digest(),
+            self.demand_blocks,
+            self.fringe_factor,
+            self.min_distance_meters,
+        )
+        signature = hashlib.sha256(repr(parameters).encode()).hexdigest()[:8]
+        return SIMULATION_DIRECTORY / "generated" / f"{self.name}_seed_{seed}_{signature}.rou.xml"
 
     @property
     def additional_file(self) -> Path | None:
         if self.incident is None:
             return None
         return SIMULATION_DIRECTORY / "additional" / f"{self.name}.add.xml"
+
+
+@functools.cache
+def _network_digest() -> str:
+    # line endings differ between checkouts and must not change the demand names
+    return hashlib.sha256(NETWORK_FILE.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def find_sumo_home() -> Path:
@@ -160,7 +182,7 @@ def generate_scenario_for_seed(name: str, seed: int, force: bool = False) -> Sce
 
 
 def ensure_route_file(scenario: Scenario, seed: int, force: bool = False) -> Path:
-    """Return the demand file of `scenario` for `seed`, generating it if missing or stale."""
+    """Return the demand file of `scenario` for `seed`, generating it if missing."""
     if not NETWORK_FILE.exists():
         raise FileNotFoundError(f"SUMO network not found: {NETWORK_FILE}")
 
@@ -170,30 +192,71 @@ def ensure_route_file(scenario: Scenario, seed: int, force: bool = False) -> Pat
         return scenario.routes
 
     route_file = scenario.route_file_for_seed(seed)
-    config_file = scenario_config_path(scenario.name)
-    newest_source = max(
-        file.stat().st_mtime for file in (NETWORK_FILE, config_file) if file.exists()
-    )
-    if force or not route_file.exists() or route_file.stat().st_mtime < newest_source:
+    if force or not route_file.exists():
         generate_route_file(scenario, route_file, seed)
     return route_file
+
+
+def zero_short_origins(weights_file: Path) -> None:
+    """Set to zero the source weight of the edges shorter than `MIN_ORIGIN_METRES`."""
+    short = {
+        edge.get("id")
+        for edge in element_tree.parse(NETWORK_FILE).getroot().findall("edge")
+        if edge.get("function") != "internal"
+        and float(edge.find("lane").get("length")) < MIN_ORIGIN_METRES
+    }
+    weights = element_tree.parse(weights_file)
+    for edge in weights.getroot().iter("edge"):
+        if edge.get("id") in short:
+            edge.set("value", "0")
+    weights.write(weights_file)
+
+
+def write_source_weights(command: list[str], directory: Path) -> Path:
+    """Have randomTrips write its own origin weights and remove the short edges from them."""
+    prefix = directory / "weights"
+    subprocess.run(
+        [
+            *command,
+            "--output-trip-file", str(directory / "weights.trips.xml"),
+            "--begin", "0",
+            "--end", "1",
+            "--weights-output-prefix", str(prefix),
+            "--no-validate",
+        ],
+        check=True,
+        cwd=directory,
+    )
+    zero_short_origins(directory / "weights.src.xml")
+    # destinations keep randomTrips' own weighting
+    for name in ("weights.dst.xml", "weights.via.xml"):
+        (directory / name).unlink(missing_ok=True)
+    return prefix
 
 
 def generate_route_file(scenario: Scenario, output_file: Path, seed: int) -> None:
     sumo_home = find_sumo_home()
     random_trips = sumo_home / "tools" / "randomTrips.py"
 
+    weighting = [
+        sys.executable,
+        str(random_trips),
+        "--net-file",
+        str(NETWORK_FILE),
+        "--fringe-factor",
+        scenario.fringe_factor,
+    ]
     with tempfile.TemporaryDirectory() as temporary_directory:
         temporary_path = Path(temporary_directory)
+        weights = write_source_weights(weighting, temporary_path)
         route_files = []
         for index, block in enumerate(scenario.demand_blocks):
             route_file = temporary_path / f"block_{index}.rou.xml"
             trip_file = temporary_path / f"block_{index}.trips.xml"
             command = [
-                sys.executable,
-                str(random_trips),
-                "--net-file",
-                str(NETWORK_FILE),
+                *weighting,
+                "--weights-prefix",
+                str(weights),
                 "--route-file",
                 str(route_file),
                 "--output-trip-file",
@@ -204,8 +267,6 @@ def generate_route_file(scenario: Scenario, output_file: Path, seed: int) -> Non
                 str(block.end_seconds),
                 "--period",
                 str(block.period_seconds),
-                "--fringe-factor",
-                scenario.fringe_factor,
                 "--min-distance",
                 str(scenario.min_distance_meters),
                 "--seed",
@@ -232,9 +293,10 @@ def merge_route_files(route_files: list[Path], output_file: Path) -> None:
     root[:] = sorted(root, key=lambda vehicle: float(vehicle.get("depart", "0")))
     element_tree.indent(root, space="    ")
     output_file.parent.mkdir(parents=True, exist_ok=True)
-    element_tree.ElementTree(root).write(
-        output_file, encoding="UTF-8", xml_declaration=True
-    )
+    # written aside and renamed, so an interrupted run never leaves a partial demand file
+    partial = output_file.with_suffix(".partial")
+    element_tree.ElementTree(root).write(partial, encoding="UTF-8", xml_declaration=True)
+    partial.replace(output_file)
 
 
 def generate_incident_file(scenario: Scenario) -> None:

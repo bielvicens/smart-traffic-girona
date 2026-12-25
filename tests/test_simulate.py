@@ -111,7 +111,7 @@ def test_libsumo_matches_traci(small_scenario, sumo_binary) -> None:
 
 def test_uncontrolled_signals_identical(small_scenario, tmp_path) -> None:
     fixed = recorded_states(
-        small_scenario, UNCONTROLLED, 100, program=build_fixed(0.4, tmp_path / "f.add.xml")
+        small_scenario, UNCONTROLLED, 100, program=build_fixed(60, tmp_path / "f.add.xml")
     )
     actuated = recorded_states(
         small_scenario, UNCONTROLLED, 100, program=build_actuated(3.0, 60, tmp_path / "a.add.xml")
@@ -127,7 +127,7 @@ def test_uncontrolled_signals_identical(small_scenario, tmp_path) -> None:
 @pytest.mark.parametrize("kind", ["fixed", "actuated"])
 def test_programs_keep_the_shared_transition_times(small_scenario, tmp_path, kind) -> None:
     build = {
-        "fixed": lambda out: build_fixed(0.4, out),
+        "fixed": lambda out: build_fixed(60, out),
         "actuated": lambda out: build_actuated(2.0, 30, out),
     }[kind]
     ids = [junction.tls_id for junction in JUNCTIONS]
@@ -149,14 +149,18 @@ def test_programs_keep_the_shared_transition_times(small_scenario, tmp_path, kin
     assert 1 in clearance and clearance <= {1, 4}
     assert min(green) >= 10
     if kind == "fixed":
-        assert green == {max(10, round(0.4 * d)) for j in JUNCTIONS for d in j.green_durations}
+        written = ElementTree.parse(tmp_path / "p.add.xml").getroot().iter("phase")
+        assert green == {
+            int(p.get("duration")) for p in written if set(p.get("state")) & set("Gg")
+            and "y" not in p.get("state") and int(p.get("duration")) >= 10
+        }
     else:
         assert max(green) <= 30
         assert len(green) > 1
 
 
 def test_program_and_controller_together_are_an_error(small_scenario, tmp_path) -> None:
-    program = build_fixed(1.0, tmp_path / "f.add.xml")
+    program = build_fixed(90, tmp_path / "f.add.xml")
     with pytest.raises(ValueError):
         run_episode(RandomController(), small_scenario, seed=7, program=program)
 
@@ -167,8 +171,12 @@ def test_incident_scenario_runs(libsumo_available, small_scenario) -> None:
     assert metrics.completed == 200
 
 
-def test_halted_vehicles_add_up_to_the_waiting_time(small_scenario, tmp_path) -> None:
-    """Justifies using the queue as the reward: its time integral is the total waiting time."""
+def test_network_halting_adds_up_to_the_waiting_time(small_scenario, tmp_path) -> None:
+    """Halted vehicles over the WHOLE network, summed over time, are the total waiting time.
+
+    The reward only sees the controlled approaches, so it covers a part of that total; it is a
+    proxy aligned with the main metric, not the metric itself.
+    """
     env = TrafficEnv()
     try:
         state = env.reset(small_scenario, seed=7, output_dir=tmp_path)

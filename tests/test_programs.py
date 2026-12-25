@@ -37,33 +37,47 @@ def test_ten_junctions_are_controlled() -> None:
     assert sorted(len(junction.greens) for junction in junctions) == [2] * 8 + [3] * 2
 
 
-def test_fixed_programs_use_the_unified_transitions(tmp_path) -> None:
-    output = build_fixed(1.0, tmp_path / "nested" / "fixed.add.xml")
-    programs = logics(output)
+@pytest.mark.parametrize("cycle", [42, 50, 60, 75, 90])
+def test_fixed_programs_share_one_cycle(tmp_path, cycle) -> None:
+    programs = logics(build_fixed(cycle, tmp_path / "nested" / "fixed.add.xml"))
     junctions = read_junctions(NETWORK_FILE)
     assert set(programs) == {junction.tls_id for junction in junctions}
     for junction in junctions:
         logic = programs[junction.tls_id]
         assert (logic.get("type"), logic.get("programID")) == ("static", "fixed")
-        expected_states, expected_durations = [], []
+        assert logic.get("offset") == "0"
+        assert sum(durations(logic)) == cycle
         following = junction.greens[1:] + junction.greens[:1]
-        for green, duration, target in zip(
-            junction.greens, junction.green_durations, following, strict=True
-        ):
+        expected_states = []
+        for green, target in zip(junction.greens, following, strict=True):
             expected_states += [green, *transition_states(green, target)]
-            expected_durations += [max(10, duration), 3, 1]
         assert states(logic) == expected_states
-        assert durations(logic) == expected_durations
+        assert durations(logic)[1::3] == [3] * len(junction.greens)
+        assert durations(logic)[2::3] == [1] * len(junction.greens)
+        assert min(durations(logic)[::3]) >= 10
 
 
 @pytest.mark.parametrize(
-    ("scale", "greens"),
-    [(1.0, [78, 10]), (0.5, [39, 10]), (0.25, [20, 10])],
+    ("tls_id", "cycle", "greens"),
+    [
+        # imported greens 42 and 42
+        ("cluster_772070536_772172281", 90, [41, 41]),
+        ("cluster_772070536_772172281", 60, [26, 26]),
+        # imported greens 27, 27 and 27
+        ("GS_772276149", 90, [26, 26, 26]),
+        # imported greens 78 and 6: the short one is held at the floor
+        ("cluster_6510829335_772038986", 90, [72, 10]),
+        ("cluster_6510829335_772038986", 42, [24, 10]),
+    ],
 )
-def test_fixed_greens_are_scaled_with_a_ten_second_floor(tmp_path, scale, greens) -> None:
-    programs = logics(build_fixed(scale, tmp_path / "fixed.add.xml"))
-    # Imported greens of this junction are 78 s and 6 s.
-    assert durations(programs["cluster_6510829335_772038986"])[::3] == greens
+def test_the_green_time_keeps_the_imported_proportions(tmp_path, tls_id, cycle, greens) -> None:
+    programs = logics(build_fixed(cycle, tmp_path / "fixed.add.xml"))
+    assert durations(programs[tls_id])[::3] == greens
+
+
+def test_a_cycle_too_short_for_three_phases_is_an_error(tmp_path) -> None:
+    with pytest.raises(ValueError, match="42"):
+        build_fixed(41, tmp_path / "fixed.add.xml")
 
 
 def test_actuated_bounds_only_the_green_phases(tmp_path) -> None:
@@ -107,8 +121,19 @@ def test_an_approach_stops_at_the_previous_traffic_light() -> None:
     assert junction.approach("356345944#3_0") == ("356345944#3_0",)
 
 
+def test_an_approach_goes_through_a_link_that_is_always_green() -> None:
+    """Link 0 of this junction never shows red, so the queue behind it does not stop there."""
+    junction = JUNCTION_BY_ID["joinedS_3841825190_cluster_367567700_772275036"]
+    assert "61942961_0" in junction.approach("61943562#2_0")
+
+
 def test_approaches_never_include_another_stop_line() -> None:
-    stop_lines = {link.incoming for j in JUNCTION_BY_ID.values() for link in j.links}
+    stop_lines = {
+        link.incoming
+        for j in JUNCTION_BY_ID.values()
+        for link in j.links
+        if not all(green[link.index] == "G" for green in j.greens)
+    }
     for junction in JUNCTION_BY_ID.values():
         for link in junction.links:
             upstream = set(junction.approach(link.incoming)) - {link.incoming}
