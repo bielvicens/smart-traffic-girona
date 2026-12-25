@@ -253,6 +253,76 @@ def ablation_chart(frame: pd.DataFrame, out: Path) -> None:
         _save(figure, out)
 
 
+CONFIRMATION_NAMES = {
+    "dqn": "DQN of the test",
+    "dqn_max_red": "DQN of the test, max red",
+    "dqn_occfix": "DQN, occupancy fix",
+    "dqn_occfix_max_red": "DQN, occupancy fix + max red",
+    "max_pressure": "Max-pressure",
+    "actuated": "Actuated",
+    "fixed": "Fixed time",
+}
+
+
+def confirmation_chart(
+    planned: pd.DataFrame, per_scenario: pd.DataFrame, collapses: pd.DataFrame, out: Path
+) -> dict:
+    """The confirmed controller against max-pressure, next to the gridlocks it still has."""
+    primary = planned[planned.role == "primary"].iloc[0]
+    rows = per_scenario[per_scenario.reference == primary.reference].set_index("scenario")
+    rows = rows.loc[list(TEST_SCENARIOS)]
+    labels = [*TEST_SCENARIOS, "all seven"]
+    change = np.array([*rows.change_percent, primary.estimate])
+    low = np.array([*rows.low, primary.low])
+    high = np.array([*rows.high, primary.high])
+
+    surge = collapses[collapses.scenario == "surge"].set_index("controller")
+    surge = surge.loc[list(CONFIRMATION_NAMES)]
+
+    with plt.rc_context(STYLE):
+        figure, (left, right) = plt.subplots(
+            1, 2, figsize=(10, 3.8), layout="constrained", width_ratios=(1.15, 1)
+        )
+        y = np.arange(len(labels))[::-1]
+        colours = [BLUE] * len(TEST_SCENARIOS) + [INK]
+        for value, below, above, position, colour in zip(
+            change, low, high, y, colours, strict=True
+        ):
+            left.errorbar(value, position, xerr=[[value - below], [above - value]], fmt="o",
+                          ms=5, lw=1.5, color=colour)
+        left.axvline(0, color=MUTED, lw=1)
+        left.axhline(0.5, color=GRID, lw=1)
+        left.set_yticks(y, labels)
+        left.set_xlabel("Change of waiting time (%), geometric mean, 95 % interval")
+        left.set_title("Confirmed DQN against max-pressure (below 0: less waiting)", loc="left")
+        left.grid(axis="x")
+
+        y = np.arange(len(surge))[::-1]
+        share = 100 / surge.episodes
+        junction = surge.started_at_junction * share
+        loop = surge.started_in_loop * share
+        right.barh(y, junction, color=ORANGE, label="Started at a signalised junction")
+        right.barh(y, loop, left=junction, color=GREY, label="Started in the unsignalised loop")
+        for position, row in zip(y, surge.itertuples(), strict=True):
+            total = (row.started_at_junction + row.started_in_loop) * 100 / row.episodes
+            right.annotate(f"{row.collapsed}/{row.episodes}", (total, position),
+                           textcoords="offset points", xytext=(4, 0), va="center")
+        right.set_yticks(y, [CONFIRMATION_NAMES[name] for name in surge.index])
+        right.set_xlim(0, max(5.0, float((junction + loop).max()) * 1.25))
+        right.set_xlabel("Gridlocked episodes in surge (%)")
+        right.set_title("Gridlocks under the highest demand", loc="left")
+        right.legend(loc="lower right", fontsize=8)
+        _save(figure, out)
+
+    return {
+        "change": {label: float(value) for label, value in zip(labels, change, strict=True)},
+        "surge_collapses": {
+            row.Index: (int(row.started_at_junction), int(row.started_in_loop), int(row.episodes))
+            for row in surge.itertuples()
+        },
+    }
+
+
 def record_fcd(
     scenario: Scenario,
     seed: int,
