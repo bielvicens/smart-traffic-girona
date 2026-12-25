@@ -51,6 +51,8 @@ VARIANTS = {
     "dqn_normal": Variant(demand="normal"),
     "dqn_aggregated": Variant(observation="aggregated"),
     "ppo": Variant(algorithm="ppo"),
+    # added after the test: see the addendum of docs/protocol.md
+    "dqn_occfix": Variant(observation="per_phase_occfix"),
 }
 
 

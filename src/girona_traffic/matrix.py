@@ -35,6 +35,9 @@ MATRIX = tuple(
     + [Run(variant, seed) for variant in ABLATION_VARIANTS for seed in range(3)]
 )
 
+# retraining after the test, with the downstream occupancy corrected (addendum of the protocol)
+OCCFIX_RUNS = tuple(Run("dqn_occfix", seed) for seed in range(5))
+
 
 def is_finished(run: Run, out_dir: Path, episodes: int) -> bool:
     """The curve reaches the last episode, with its evaluation, and there are weights."""

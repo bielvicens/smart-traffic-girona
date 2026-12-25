@@ -18,7 +18,9 @@ MAX_PHASES = 3
 FEATURES = 7
 DECISION_SECONDS = 5
 REWARDS = ("queue", "pressure")
-OBSERVATIONS = ("per_phase", "aggregated")
+# `per_phase_occfix` is `per_phase` with the downstream occupancy in its right scale, 0 to 1. In
+# the other two it is 100 times too small: they stay as they were for the weights trained on them.
+OBSERVATIONS = ("per_phase", "aggregated", "per_phase_occfix")
 
 
 @dataclass(frozen=True)
@@ -35,9 +37,7 @@ class LaneReading:
     halting: int
     vehicles: int
     waiting: float
-    # SUMO documents a percentage but returns a fraction, so the feature below, divided by 100,
-    # is 100 times smaller than intended. Kept: the trained weights expect it (docs/notes.md).
-    occupancy: float
+    occupancy: float  # meant as a percentage; see `TrafficEnv._occupancy`
 
 
 @dataclass(frozen=True)
@@ -277,6 +277,11 @@ class TrafficEnv:
             ]
         )
 
+    def _occupancy(self, lane: str) -> float:
+        """SUMO documents a percentage but returns a fraction, over 1 on lanes under a vehicle."""
+        occupancy = self.sumo.lane.getLastStepOccupancy(lane)
+        return 100 * min(occupancy, 1.0) if self.observation == "per_phase_occfix" else occupancy
+
     def _state(self) -> JunctionState:
         lane = self.sumo.lane
         readings = {
@@ -284,7 +289,7 @@ class TrafficEnv:
                 halting=lane.getLastStepHaltingNumber(name),
                 vehicles=lane.getLastStepVehicleNumber(name),
                 waiting=lane.getWaitingTime(name),
-                occupancy=lane.getLastStepOccupancy(name),
+                occupancy=self._occupancy(name),
             )
             for name in self._lanes
         }

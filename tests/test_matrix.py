@@ -8,6 +8,7 @@ from girona_traffic import matrix
 from girona_traffic.matrix import (
     EPISODES,
     MATRIX,
+    OCCFIX_RUNS,
     Run,
     is_finished,
     launch,
@@ -38,6 +39,11 @@ def test_the_matrix_of_the_protocol() -> None:
     assert [run.variant for run in MATRIX[:5]] == ["dqn"] * 5  # the main result comes first
     assert len(set(MATRIX)) == 17
     assert EPISODES == 200
+
+
+def test_the_retraining_after_the_test_is_not_part_of_the_protocol_matrix() -> None:
+    assert OCCFIX_RUNS == tuple(Run("dqn_occfix", seed) for seed in range(5))
+    assert not set(OCCFIX_RUNS) & set(MATRIX)
 
 
 def test_a_run_is_finished_only_when_its_curve_reaches_the_last_episode(tmp_path) -> None:
