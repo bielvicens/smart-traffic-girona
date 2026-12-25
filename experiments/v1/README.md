@@ -27,6 +27,8 @@ Signal control:
 9. The fixed-time baseline was the untuned default program written by `netconvert`.
 10. Waiting time left out the insertion delay and only counted completed trips.
 
-Forecasting ([../prediction/](../prediction/)): the test data are the last minutes of the same
-simulations used for training, the scenario label is a model input, and the LSTM was trained with a
-single seed. Treat those scores as optimistic.
+Forecasting: the test data were the last minutes of the same simulations used for training, the
+scenario label was a model input, no model was selected on validation data and the LSTM was trained
+with a single seed. Those scores were replaced by the ones in [../prediction/](../prediction/).
+
+The current study is described in [the report](../../report/README.md).

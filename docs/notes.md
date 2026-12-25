@@ -1,4 +1,6 @@
-# Decisions to carry into the protocol and the report
+# Working notes
+
+Notes taken while building the study, kept as they were. The results are in `report/README.md`.
 
 ## Signals and observation
 
@@ -34,8 +36,7 @@
 - `directional` keeps angle factor 5: its dominant origin quadrant (south-west) holds 43.6% of the
   trips. A factor of 20 gives 43.5%, because `randomTrips` weights edges by the angle difference
   times the factor, so large factors barely change the proportions.
-- Test demand is not generated yet. Generate it after the protocol commit with
-  `python scripts/prepare_routes.py --splits test`.
+- Test demand was generated after the protocol commit, by `scripts/evaluate.py`.
 
 ## Baseline tuning (development seeds 15000-15002; `low`, `normal`, `peak`, `variable`)
 

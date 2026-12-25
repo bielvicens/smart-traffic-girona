@@ -47,6 +47,7 @@ experiments/control/*.partial
 experiments/**/artifacts/
 experiments/**/runs/
 experiments/prediction/predictions.csv
+/runs/
 
 # Packaging
 *.egg-info/
