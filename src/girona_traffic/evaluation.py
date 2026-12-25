@@ -15,6 +15,7 @@ from pathlib import Path
 
 import torch
 
+from girona_traffic.controllers import MaxRed
 from girona_traffic.env import TrafficEnv
 from girona_traffic.matrix import MATRIX, pending_runs
 from girona_traffic.metrics import EpisodeMetrics
@@ -25,6 +26,8 @@ from girona_traffic.training import VARIANTS, load_controller, run_paths
 from girona_traffic.tuning import build_baseline
 
 BASELINES = ("fixed_default", "fixed", "actuated", "max_pressure")
+# trained weights run under the maximum red of max-pressure: controller -> trained variant
+SAFEGUARDED = {"dqn_max_red": "dqn"}
 VARIANT_DEMAND_SEEDS = 10  # every variant but the main one, evaluated on the first ten
 KEY_COLUMNS = ("controller", "training_seed", "scenario", "demand_seed")
 RESULT_COLUMNS = (
@@ -80,7 +83,8 @@ def row_key(row: dict) -> tuple[str, str, str, int]:
 def checkpoint_of(job: EvaluationJob, control_dir: Path) -> Path | None:
     if job.training_seed is None:
         return None
-    return run_paths(job.controller, job.training_seed, control_dir)[1]
+    variant = SAFEGUARDED.get(job.controller, job.controller)
+    return run_paths(variant, job.training_seed, control_dir)[1]
 
 
 def checkpoint_digest(job: EvaluationJob, control_dir: Path) -> str:
@@ -88,7 +92,13 @@ def checkpoint_digest(job: EvaluationJob, control_dir: Path) -> str:
     return hashlib.sha256(checkpoint.read_bytes()).hexdigest() if checkpoint else ""
 
 
-def run_job(job: EvaluationJob, control_dir: Path, baselines: dict) -> dict:
+def run_job(
+    job: EvaluationJob,
+    control_dir: Path,
+    baselines: dict,
+    observe: Callable[[TrafficEnv], dict] | None = None,
+) -> dict:
+    """One episode as a row. `observe` adds columns after every decision, the last one stays."""
     torch.set_num_threads(1)
     scenario = load_scenario(job.scenario)
     options = {}
@@ -99,16 +109,26 @@ def run_job(job: EvaluationJob, control_dir: Path, baselines: dict) -> dict:
             controller, program = build_baseline(job.controller, params, Path(directory))
         else:
             controller, variant = load_controller(checkpoint)
-            if variant != job.controller:
+            if variant != SAFEGUARDED.get(job.controller, job.controller):
                 raise RuntimeError(f"{checkpoint} holds the weights of '{variant}'.")
+            if job.controller in SAFEGUARDED:
+                controller = MaxRed(controller, baselines["max_pressure"]["params"]["max_red"])
             program = None
             options["observation"] = VARIANTS[variant].observation
+        env = TrafficEnv(**options)
+        observed: dict = {}
         metrics = run_episode(
-            controller, scenario, job.demand_seed, program=program, env=TrafficEnv(**options)
+            controller,
+            scenario,
+            job.demand_seed,
+            program=program,
+            env=env,
+            on_step=(lambda *_: observed.update(observe(env))) if observe else None,
         )
     return {
         **job_columns(job),
         **asdict(metrics),
+        **observed,
         "checkpoint_sha256": checkpoint_digest(job, control_dir),
         "libsumo_version": version("libsumo"),
     }
@@ -122,10 +142,10 @@ def read_results(path: Path) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text[: text.rfind("\n") + 1])))
 
 
-def _write(path: Path, rows: list[dict]) -> None:
+def _write(path: Path, rows: list[dict], columns: tuple[str, ...]) -> None:
     partial = path.with_suffix(".partial")
     with partial.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, RESULT_COLUMNS, lineterminator="\n")
+        writer = csv.DictWriter(file, columns, lineterminator="\n")
         writer.writeheader()
         writer.writerows(sorted(rows, key=row_key))
     partial.replace(path)
@@ -153,6 +173,7 @@ def evaluate(
     baselines: dict,
     workers: int = 4,
     execute: Callable[[EvaluationJob, Path, dict], dict] = run_job,
+    columns: tuple[str, ...] = RESULT_COLUMNS,
 ) -> int:
     """Run the episodes not yet in `out` and return how many were run."""
     out = Path(out)
@@ -180,9 +201,9 @@ def evaluate(
         return 0
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    _write(out, rows)  # drops a half-written row before appending
+    _write(out, rows, columns)  # drops a half-written row before appending
     with out.open("a", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, RESULT_COLUMNS, lineterminator="\n")
+        writer = csv.DictWriter(file, columns, lineterminator="\n")
         for count, row in enumerate(
             _execute(pending, control_dir, baselines, workers, execute), start=1
         ):
@@ -190,7 +211,7 @@ def evaluate(
             file.flush()
             if count % 100 == 0 or count == len(pending):
                 print(f"{count}/{len(pending)} episodes", flush=True)
-    _write(out, read_results(out))
+    _write(out, read_results(out), columns)
     return len(pending)
 
 
