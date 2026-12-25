@@ -24,6 +24,22 @@ CURRENT_PHASE_FEATURE = 5
 SECONDS_FEATURE = 6  # seconds / 60: of green if current, else since the last green
 
 
+def serve_overdue(state: JunctionState, actions: np.ndarray, max_red: int) -> np.ndarray:
+    """Replace the action where a phase with vehicles has been red for `max_red` seconds.
+
+    The longest red goes first. The minimum green still applies, through the mask.
+    """
+    red = state.features[:, :, SECONDS_FEATURE] * 60
+    overdue = (
+        state.mask
+        & (state.features[:, :, CURRENT_PHASE_FEATURE] == 0)
+        & (state.features[:, :, VEHICLES_FEATURE] > 0)
+        & (red >= max_red)
+    )
+    longest = np.where(overdue, red, -1.0).argmax(axis=1)
+    return np.where(overdue.any(axis=1), longest, actions)
+
+
 class MaxPressure:
     """Serve the phase with most pressure, if it beats the current one by more than `theta`.
 
@@ -52,18 +68,7 @@ class MaxPressure:
         junctions = np.arange(len(current))
         gain = pressure[junctions, best] - pressure[junctions, current]
         actions = np.where(gain > self.theta, best, current)
-        return actions if self.max_red is None else self._serve_overdue(state, actions)
-
-    def _serve_overdue(self, state: JunctionState, actions: np.ndarray) -> np.ndarray:
-        red = state.features[:, :, SECONDS_FEATURE] * 60
-        overdue = (
-            state.mask
-            & (state.features[:, :, CURRENT_PHASE_FEATURE] == 0)
-            & (state.features[:, :, VEHICLES_FEATURE] > 0)
-            & (red >= self.max_red)
-        )
-        longest = np.where(overdue, red, -1.0).argmax(axis=1)
-        return np.where(overdue.any(axis=1), longest, actions)
+        return actions if self.max_red is None else serve_overdue(state, actions, self.max_red)
 
 
 class LearnedController:
@@ -74,3 +79,19 @@ class LearnedController:
     ) -> None:
         self.act = policy
         self.name = name
+
+
+class MaxRed:
+    """Another controller under the maximum red of `MaxPressure`, and otherwise unchanged.
+
+    A greedy network has nothing that ends a red: once its observation saturates and stops
+    changing, so does its action, and the vehicles it left waiting are never served.
+    """
+
+    def __init__(self, inner: Controller, max_red: int) -> None:
+        self.inner = inner
+        self.max_red = max_red
+        self.name = f"{inner.name}_max_red"
+
+    def act(self, state: JunctionState) -> np.ndarray:
+        return serve_overdue(state, self.inner.act(state), self.max_red)

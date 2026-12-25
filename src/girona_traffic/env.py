@@ -35,7 +35,9 @@ class LaneReading:
     halting: int
     vehicles: int
     waiting: float
-    occupancy: float  # percent, as SUMO reports it
+    # SUMO documents a percentage but returns a fraction, so the feature below, divided by 100,
+    # is 100 times smaller than intended. Kept: the trained weights expect it (docs/notes.md).
+    occupancy: float
 
 
 @dataclass(frozen=True)
