@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from girona_traffic.controllers import MaxPressure
+from girona_traffic.controllers import LearnedController, MaxPressure
 from girona_traffic.env import JunctionState
 
 
@@ -15,6 +15,7 @@ def state(pressure, current, mask=None, vehicle_pressure=None) -> JunctionState:
     return JunctionState(
         features=features,
         mask=np.ones(pressure.shape, bool) if mask is None else np.array(mask),
+        exists=np.ones(pressure.shape, bool),
         pressure=pressure,
         vehicle_pressure=pressure if vehicle_pressure is None else np.array(vehicle_pressure),
     )
@@ -50,3 +51,11 @@ def test_can_count_vehicles_instead_of_halted_vehicles() -> None:
 def test_unknown_count_is_an_error() -> None:
     with pytest.raises(ValueError):
         MaxPressure(count="speed")
+
+
+def test_a_learned_controller_acts_with_its_policy() -> None:
+    observed = state([[1, 5, 2]], current=[0])
+    controller = LearnedController(lambda s: s.pressure.argmax(axis=1), name="dqn")
+
+    assert controller.name == "dqn"
+    assert controller.act(observed).tolist() == [1]
