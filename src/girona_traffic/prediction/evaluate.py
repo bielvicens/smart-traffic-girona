@@ -1,3 +1,5 @@
+"""Metrics of the forecasts, on the validation and on the test runs."""
+
 from __future__ import annotations
 
 import argparse
@@ -9,12 +11,27 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
+from girona_traffic.prediction.dataset import (
+    EXCLUDED_SCENARIOS,
+    SEED_SPLITS,
+    SupervisedDataset,
+    split_frame,
+)
 from girona_traffic.scenarios import PROJECT_ROOT
 
-DEFAULT_PREDICTIONS = PROJECT_ROOT / "experiments" / "prediction" / "predictions.csv"
-DEFAULT_METRICS = PROJECT_ROOT / "experiments" / "prediction" / "metrics.csv"
-DEFAULT_PLOT = PROJECT_ROOT / "experiments" / "prediction" / "model_comparison.png"
-DEFAULT_METADATA = PROJECT_ROOT / "experiments" / "prediction" / "run_metadata.json"
+DIRECTORY = PROJECT_ROOT / "experiments" / "prediction"
+DEFAULT_PREDICTIONS = DIRECTORY / "predictions.csv"  # large and not versioned
+DEFAULT_METRICS = DIRECTORY / "metrics.csv"
+DEFAULT_PLOT = DIRECTORY / "model_comparison.png"
+DEFAULT_METADATA = DIRECTORY / "run_metadata.json"
+MODEL_NAMES = {
+    "persistence": "Last value",
+    "same_cycle_position": "Last value, same cycle position",
+    "historical_mean": "Historical mean",
+    "random_forest": "Random Forest",
+    "xgboost": "XGBoost",
+    "lstm": "LSTM",
+}
 
 
 def regression_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
@@ -26,56 +43,83 @@ def regression_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, f
 
 
 def write_predictions(
-    metadata: pd.DataFrame,
-    actual: np.ndarray,
+    dataset: SupervisedDataset,
+    split: str,
     predicted: np.ndarray,
     model: str,
     output_file: Path,
+    model_seed: int = 0,
 ) -> None:
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    output = metadata.copy()
+    """Append the forecasts of one model for one partition."""
+    rows = split_frame(dataset, split)
+    output = rows[["scenario", "seed", "intersection_id", "target_time_seconds", "split"]].copy()
+    output["horizon_minutes"] = dataset.horizon_steps
     output["model"] = model
-    output["actual_queue_length"] = actual
+    output["model_seed"] = model_seed
+    output["actual_queue_length"] = rows["target_queue_length"]
     output["predicted_queue_length"] = predicted
-    if output_file.exists():
-        output.to_csv(output_file, mode="a", index=False, header=False)
-    else:
-        output.to_csv(output_file, index=False)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    output.to_csv(output_file, mode="a", index=False, header=not output_file.exists())
 
 
 def collect_metrics(predictions_file: Path) -> pd.DataFrame:
+    """Every metric per horizon, partition and model, averaged over the seeds of the model."""
     predictions = pd.read_csv(predictions_file)
-    rows = []
-    for (horizon_minutes, model), model_predictions in predictions.groupby(
-        ["horizon_minutes", "model"]
-    ):
-        metrics = regression_metrics(
-            model_predictions["actual_queue_length"].to_numpy(),
-            model_predictions["predicted_queue_length"].to_numpy(),
-        )
-        rows.append({"horizon_minutes": horizon_minutes, "model": model, **metrics})
-    return pd.DataFrame(rows).sort_values(["horizon_minutes", "mae"]).reset_index(
-        drop=True
+    per_seed = pd.DataFrame(
+        [
+            dict(zip(("horizon_minutes", "split", "model", "model_seed"), key, strict=True))
+            | regression_metrics(
+                rows["actual_queue_length"].to_numpy(),
+                rows["predicted_queue_length"].to_numpy(),
+            )
+            for key, rows in predictions.groupby(
+                ["horizon_minutes", "split", "model", "model_seed"]
+            )
+        ]
     )
+    return (
+        per_seed.groupby(["horizon_minutes", "split", "model"])
+        .agg(
+            mae=("mae", "mean"),
+            rmse=("rmse", "mean"),
+            r2=("r2", "mean"),
+            mae_min=("mae", "min"),
+            mae_max=("mae", "max"),
+            model_seeds=("mae", "size"),
+        )
+        .reset_index()
+        .sort_values(["horizon_minutes", "split", "mae"])
+        .reset_index(drop=True)
+    )
+
+
+def select_on_validation(metrics: pd.DataFrame) -> dict[int, str]:
+    """The model with the lowest validation MAE at every horizon."""
+    validation = metrics[metrics["split"] == "validation"]
+    best = validation.loc[validation.groupby("horizon_minutes")["mae"].idxmin()]
+    return {int(row.horizon_minutes): row.model for row in best.itertuples()}
 
 
 def plot_metrics(metrics: pd.DataFrame, output_file: Path) -> None:
     output_file.parent.mkdir(parents=True, exist_ok=True)
-    figure, axes = plt.subplots(1, 2, figsize=(10, 4))
-    for model, model_metrics in metrics.groupby("model"):
-        axes[0].plot(
-            model_metrics["horizon_minutes"], model_metrics["mae"], marker="o", label=model
+    test = metrics[metrics["split"] == "test"]
+    figure, axes = plt.subplots(figsize=(7, 3.8))
+    for model, name in MODEL_NAMES.items():
+        rows = test[test["model"] == model]
+        learned = model in ("random_forest", "xgboost", "lstm")
+        axes.plot(
+            rows["horizon_minutes"],
+            rows["mae"],
+            marker="o",
+            label=name,
+            linestyle="-" if learned else "--",
         )
-        axes[1].plot(
-            model_metrics["horizon_minutes"], model_metrics["rmse"], marker="o", label=model
-        )
-    axes[0].set_xlabel("Forecast horizon (minutes)")
-    axes[0].set_ylabel("MAE: queue length")
-    axes[1].set_xlabel("Forecast horizon (minutes)")
-    axes[1].set_ylabel("RMSE: queue length")
-    axes[1].legend(fontsize="small")
-    figure.tight_layout()
-    figure.savefig(output_file, dpi=150)
+    axes.set_xticks(sorted(test["horizon_minutes"].unique()))
+    axes.set_xlabel("Forecast horizon (minutes)")
+    axes.set_ylabel("Test MAE of the queue length (vehicles)")
+    axes.set_ylim(bottom=0)
+    axes.legend(fontsize="small", loc="center left", bbox_to_anchor=(1, 0.5), frameon=False)
+    figure.savefig(output_file, dpi=150, bbox_inches="tight")
     plt.close(figure)
 
 
@@ -92,15 +136,15 @@ def main() -> None:
     args = parse_args()
     metrics = collect_metrics(args.predictions)
     args.metrics.parent.mkdir(parents=True, exist_ok=True)
-    metrics.to_csv(args.metrics, index=False)
+    metrics.to_csv(args.metrics, index=False, lineterminator="\n")
     plot_metrics(metrics, args.plot)
     metadata = {
         "target": "queue_length",
-        "metrics": ["mae", "rmse", "r2"],
-        "models": sorted(metrics["model"].unique()),
-        "horizons_minutes": sorted(metrics["horizon_minutes"].unique().tolist()),
+        "seeds_by_split": SEED_SPLITS,
+        "excluded_scenarios": EXCLUDED_SCENARIOS,
+        "selected_on_validation": select_on_validation(metrics),
     }
-    args.metadata.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    args.metadata.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(metrics.to_string(index=False, float_format="{:.4f}".format))
 
 
