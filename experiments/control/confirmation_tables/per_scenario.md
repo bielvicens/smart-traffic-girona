@@ -1,0 +1,23 @@
+| reference | scenario | change_percent | low | high | p_wilcoxon | p_holm |
+|---|---|---|---|---|---|---|
+| max_pressure | low | -22.07 | -24.07 | -20.05 | 1.8e-15 | 1.2e-14 |
+| max_pressure | normal | -20.30 | -21.37 | -19.23 | 1.8e-15 | 1.2e-14 |
+| max_pressure | peak | -12.54 | -13.45 | -11.69 | 1.8e-15 | 1.2e-14 |
+| max_pressure | variable | -13.77 | -15.08 | -12.29 | 1.8e-15 | 1.2e-14 |
+| max_pressure | incident | -18.04 | -20.98 | -8.63 | 5.6e-11 | 1.1e-10 |
+| max_pressure | surge | -3.13 | -18.73 | 17.06 | 0.93 | 0.93 |
+| max_pressure | directional | -16.04 | -17.17 | -14.88 | 1.8e-15 | 1.2e-14 |
+| actuated | low | -72.60 | -73.60 | -71.60 | 1.8e-15 | 1.2e-14 |
+| actuated | normal | -55.82 | -56.64 | -55.02 | 1.8e-15 | 1.2e-14 |
+| actuated | peak | -20.77 | -21.65 | -19.85 | 1.8e-15 | 1.2e-14 |
+| actuated | variable | -33.50 | -34.48 | -32.42 | 1.8e-15 | 1.2e-14 |
+| actuated | incident | -53.33 | -55.16 | -48.04 | 3.6e-15 | 1.2e-14 |
+| actuated | surge | 11.40 | -2.31 | 32.60 | 0.47 | 0.47 |
+| actuated | directional | -32.13 | -32.88 | -31.39 | 1.8e-15 | 1.2e-14 |
+| fixed | low | -84.31 | -84.80 | -83.81 | 1.8e-15 | 1.2e-14 |
+| fixed | normal | -74.41 | -74.94 | -73.88 | 1.8e-15 | 1.2e-14 |
+| fixed | peak | -49.69 | -50.23 | -49.14 | 1.8e-15 | 1.2e-14 |
+| fixed | variable | -58.97 | -59.56 | -58.33 | 1.8e-15 | 1.2e-14 |
+| fixed | incident | -72.73 | -73.78 | -69.64 | 1.8e-15 | 1.2e-14 |
+| fixed | surge | -18.85 | -28.21 | -2.87 | 0.00057 | 0.00057 |
+| fixed | directional | -55.65 | -56.14 | -55.15 | 1.8e-15 | 1.2e-14 |
