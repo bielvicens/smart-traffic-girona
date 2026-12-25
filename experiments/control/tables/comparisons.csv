@@ -1,0 +1,5 @@
+reference,role,change_percent,low,high,verdict
+max_pressure,primary,84.15275756590356,-13.016478717651712,329.4829094267267,no evidence of a difference
+actuated,secondary,31.576664768512515,-34.49651424911839,175.63070298437756,no evidence of a difference
+fixed,secondary,-18.72512166627964,-57.82293225811217,64.26855843245546,no evidence of a difference
+fixed_default,outside the common rules,-38.8266820584273,-70.24540658545688,18.71350025290533,no evidence of a difference
