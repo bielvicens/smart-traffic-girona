@@ -10,6 +10,7 @@ from girona_traffic.statistics import (
     paired_wilcoxon,
     resampled_changes,
     resampled_differences,
+    resampled_log_ratios,
     resampled_ratios_of_means,
     two_sided_pvalue,
 )
@@ -100,17 +101,43 @@ def test_the_resampled_changes_are_those_behind_the_interval() -> None:
     assert np.percentile(changes, (2.5, 97.5)) == pytest.approx((low, high))
 
 
-def test_a_rare_gridlock_does_not_favour_either_side_in_the_ratio_of_means() -> None:
-    """The mean of ratios does: a locked reference can lower a ratio by 100 % at most."""
-    reference = np.full((1, 20, 1), 10.0)
-    reference[0, 0] = 2000
-    treatment = np.full((1, 20, 1), 10.0)
-    treatment[0, 1] = 2000
+def test_the_log_ratio_is_a_geometric_mean_over_runs_seeds_and_scenarios() -> None:
+    reference = np.full((1, 4, 2), 10.0)
+    treatment = np.full((2, 4, 2), 10.0)
+    treatment[0, :, 0] = 40.0  # x4 in one run of two and one scenario of two: 4 ** (1 / 4)
 
-    estimate, draws = resampled_ratios_of_means(treatment, reference, n=2000)
-    assert estimate == pytest.approx(0)
-    assert np.mean(draws > 0) == pytest.approx(np.mean(draws < 0), abs=0.05)
+    estimate, draws = resampled_log_ratios(treatment, reference, n=200)
+
+    assert estimate == pytest.approx((4**0.25 - 1) * 100)
+    assert draws.min() == pytest.approx(0) and draws.max() == pytest.approx(100)
+
+
+def test_the_log_ratio_treats_a_lock_on_either_side_alike() -> None:
+    """The estimator of the test does not: a locked reference lowers its ratio by 100 % at most."""
+    reference, treatment = np.full((1, 20, 1), 10.0), np.full((1, 20, 1), 10.0)
+    reference[0, 0] = treatment[0, 1] = 2000
+
+    assert resampled_log_ratios(treatment, reference, n=10)[0] == pytest.approx(0)
     assert bootstrap_change(treatment, reference, n=10)[0] > 900
+
+
+def test_swapping_the_sides_inverts_the_log_ratio() -> None:
+    generator = np.random.default_rng(5)
+    a, b = generator.lognormal(sigma=2, size=(2, 5, 20, 3))
+
+    one, other = (resampled_log_ratios(x, y, n=10)[0] / 100 + 1 for x, y in ((a, b), (b, a)))
+
+    assert one * other == pytest.approx(1)
+
+
+def test_the_ratio_of_means_divides_the_means_over_demand_seeds() -> None:
+    reference = np.array([[[10.0], [30.0]]])
+    treatment = np.array([[[20.0], [20.0]], [[40.0], [40.0]]])
+
+    estimate, draws = resampled_ratios_of_means(treatment, reference, n=100)
+
+    assert estimate == pytest.approx(50)
+    assert draws.min() == pytest.approx((20 / 30 - 1) * 100)
 
 
 def test_differences_of_rates_are_in_percentage_points() -> None:

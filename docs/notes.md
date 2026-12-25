@@ -93,20 +93,17 @@ Measured with the earlier demand, on the validation routes of that time:
 
 ## Collapses of the DQN (after the test; development seeds 15000-15099 only)
 
-Conclusions and rates are in the addendum of `docs/protocol.md`. What was tried and ruled out:
+Conclusions and rates are in the addendum of `docs/protocol.md`. The points below come from replays
+made with one-off scripts that are not kept, so they carry no figures and are not evidence to quote.
 
 - **Which junctions.** The locks caused by the DQN start at `cluster_482350926_...` (two 21 m links
   to the single-green light `cluster_771987417_...`) or, upstream of it, at
   `cluster_368825355_...`. The closed edge of `incident` leaves the first one, and the only
   `incident` collapse reproduced (training seed 3, demand 15069) starts there.
-- **Is the gridlock inevitable?** Not when it starts at a junction: on the 13 `surge` episodes that
-  collapsed with seeds 15000-15019, a 45 s maximum red avoids 12 (the other one locks in the
-  unsignalised loop), and 5 % of random actions also avoid 12. It is irreversible once formed:
-  max-pressure taking over at 5000 s emptied the network in 3 of the 13 by 10800 s.
-- **Is a full exit the reason not to serve the red phase?** No: it is the held green that is
-  blocked. One minute into the 10 locks that start at a junction (seeds 15000-15019), the held
-  green had a full exit in 8, and in 9 the red phase of `cluster_482350926_...` had a lane with a
-  free one. Once frozen, 53 of the 62 held greens with a queue had nowhere to discharge.
+- **Is the gridlock inevitable?** Not when it starts at a junction: a maximum red, or a few random
+  actions, avoid most of them. Once formed it seldom clears, even if max-pressure takes over.
+- **Is a full exit the reason not to serve the red phase?** No: it is usually the held green that is
+  blocked.
 - **Unsignalised loop.** Junctions 772003111, 772112529 and 772151883. Removing it from the study
   would mean changing the network, and every result with it.
 - **Unit of the downstream occupancy.** `lane.getLastStepOccupancy` returns a fraction (0.68 for a

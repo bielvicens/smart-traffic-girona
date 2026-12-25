@@ -95,16 +95,24 @@ def tables(tmp_path):
     return {file.stem: pd.read_csv(file) for file in (tmp_path / "tables").glob("*.csv")}
 
 
-def test_there_is_one_primary_comparison_and_it_leaves_surge_out(tables) -> None:
+def test_there_is_one_primary_comparison_over_the_seven_scenarios(tables) -> None:
     planned = tables["planned"]
 
     primary = planned[planned.role == "primary"]
     assert len(primary) == 1
     (row,) = primary.to_dict("records")
     assert (row["treatment"], row["reference"]) == ("dqn_occfix_max_red", "max_pressure")
-    assert (row["measure"], row["scenarios"]) == ("waiting_time", "without surge")
+    assert (row["measure"], row["scenarios"]) == ("waiting_log_ratio", "all")
     assert row["estimate"] == pytest.approx(-28)
     assert row["verdict"] == "better"
+
+
+def test_the_collapses_against_max_pressure_come_with_the_primary_comparison(tables) -> None:
+    planned = tables["planned"]
+    assert planned.measure[:3].tolist() == ["waiting_log_ratio", "all_collapses", "all_collapses"]
+    assert planned.scenarios[:3].tolist() == ["all", "all", "surge"]
+    assert set(planned.treatment[:3]) == {"dqn_occfix_max_red"}
+    assert set(planned.reference[:3]) == {"max_pressure"}
 
 
 def test_only_the_secondary_comparisons_share_the_holm_correction(tables) -> None:
@@ -142,11 +150,17 @@ def test_every_training_seed_and_scenario_is_reported(tables) -> None:
     seeds = tables["seeds"].set_index(["treatment", "training_seed"])
     assert len(seeds) == 4 * 5
     assert seeds.change_percent[("dqn_max_red", 3)] == pytest.approx(-10)
+    # x20 on half of the demand of one scenario of seven
+    collapsing = 0.8 * 20 ** (1 / 14)
+    assert seeds.change_percent[("dqn", 3)] == pytest.approx((collapsing - 1) * 100, abs=0.01)
 
     per_scenario = tables["per_scenario"]
     assert set(per_scenario.reference) == {"max_pressure", "actuated", "fixed"}
     assert len(per_scenario) == 3 * len(TEST_SCENARIOS)
     assert per_scenario.change_percent[0] == pytest.approx(-28)
+    assert (per_scenario.p_holm >= per_scenario.p_wilcoxon).all()
+    # they are descriptive: no table but the planned comparisons gives a verdict
+    assert "verdict" not in {*per_scenario, *seeds}
 
 
 def test_the_start_of_a_lock_is_read_from_the_vehicles_that_have_not_moved(small_scenario) -> None:

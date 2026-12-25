@@ -18,9 +18,7 @@ import pandas as pd
 
 from girona_traffic.analysis import (
     TUNED,
-    comparison,
     load_results,
-    per_scenario,
     seeds_of,
     summary_table,
     verdict,
@@ -36,8 +34,10 @@ from girona_traffic.statistics import (
     CONFIDENCE_PERCENTILES,
     bootstrap_change,
     holm,
+    paired_wilcoxon,
     resampled_changes,
     resampled_differences,
+    resampled_log_ratios,
     resampled_ratios_of_means,
     two_sided_pvalue,
 )
@@ -75,9 +75,12 @@ class Comparison:
 
 
 PLAN = (
-    Comparison("primary", "waiting_time", "without surge", TREATMENT, "max_pressure"),
+    Comparison("primary", "waiting_log_ratio", "all", TREATMENT, "max_pressure"),
+    # to be quoted with the primary comparison, which hardly notices a rare collapse
+    Comparison("descriptive", "all_collapses", "all", TREATMENT, "max_pressure"),
+    Comparison("descriptive", "all_collapses", "surge", TREATMENT, "max_pressure"),
     # corrected together with Holm
-    Comparison("secondary", "waiting_ratio_of_means", "all", TREATMENT, "max_pressure"),
+    Comparison("secondary", "waiting_time", "without surge", TREATMENT, "max_pressure"),
     Comparison("secondary", "waiting_time", "without surge", "dqn_max_red", "max_pressure"),
     Comparison("secondary", "waiting_time", "without surge", TREATMENT, "dqn_max_red"),
     Comparison("secondary", "waiting_time", "without surge", TREATMENT, "actuated"),
@@ -87,11 +90,19 @@ PLAN = (
     Comparison("secondary", "junction_collapses", "surge", TREATMENT, "dqn_occfix"),
     # no claim is made from these
     Comparison("descriptive", "waiting_time", "all", TREATMENT, "max_pressure"),
+    Comparison("descriptive", "waiting_ratio_of_means", "all", TREATMENT, "max_pressure"),
+    Comparison("descriptive", "waiting_log_ratio", "all", "dqn", "max_pressure"),
+    Comparison("descriptive", "waiting_log_ratio", "all", "dqn_max_red", "max_pressure"),
+    Comparison("descriptive", "waiting_log_ratio", "all", "dqn_occfix", "max_pressure"),
     Comparison("descriptive", "waiting_time", "without surge", "dqn_max_red", "dqn"),
     Comparison("descriptive", "waiting_time", "without surge", "dqn_occfix", "dqn"),
     *(
-        Comparison("descriptive", measure, "surge", name, "max_pressure")
-        for measure in ("all_collapses", "loop_collapses")
+        Comparison("descriptive", "all_collapses", "surge", name, "max_pressure")
+        for name in DQN_VARIANTS
+        if name != TREATMENT
+    ),
+    *(
+        Comparison("descriptive", "loop_collapses", "surge", name, "max_pressure")
         for name in DQN_VARIANTS
     ),
 )
@@ -188,6 +199,8 @@ def _estimate(row: Comparison, table: pd.DataFrame) -> tuple[float, np.ndarray]:
     if row.measure in COLLAPSES:
         same_weights = SAFEGUARDED.get(row.treatment) == row.reference
         return resampled_differences(treatment, reference, same_weights)
+    if row.measure == "waiting_log_ratio":
+        return resampled_log_ratios(treatment, reference)
     if row.measure == "waiting_ratio_of_means":
         return resampled_ratios_of_means(treatment, reference)
     return bootstrap_change(treatment, reference, n=1)[0], resampled_changes(treatment, reference)
@@ -222,18 +235,46 @@ def planned_comparisons(table: pd.DataFrame) -> pd.DataFrame:
     return planned
 
 
-def seeds_against(table: pd.DataFrame, reference: str) -> pd.DataFrame:
-    """Every training run of every variant on its own, without `surge`."""
+def _log_ratio(treatment: np.ndarray, reference: np.ndarray) -> dict:
+    """Descriptive: an interval without a verdict."""
+    estimate, draws = resampled_log_ratios(treatment, reference)
+    low, high = np.percentile(draws, CONFIDENCE_PERCENTILES)
+    return {"change_percent": estimate, "low": low, "high": high}
+
+
+def per_scenario(table: pd.DataFrame) -> pd.DataFrame:
+    """The treatment in every scenario: log-ratios and paired Wilcoxon tests of the same logs."""
     seeds = seeds_of(table, TREATMENT)
-    columns = [TEST_SCENARIOS.index(name) for name in SCENARIO_GROUPS["without surge"]]
-    base = waiting_cube(table, reference, seeds)[..., columns]
-    rows = []
-    for name in DQN_VARIANTS:
-        cube = waiting_cube(table, name, seeds)[..., columns]
-        for run in TRAINING_RUNS:
-            alone = comparison(cube[run : run + 1], base)
-            rows.append({"treatment": name, "training_seed": run, "reference": reference} | alone)
-    return pd.DataFrame(rows)
+    treatment = waiting_cube(table, TREATMENT, seeds)
+    frames = []
+    for name in TUNED:
+        reference = waiting_cube(table, name, seeds)
+        ours, theirs = (np.log(cube).mean(axis=0) for cube in (treatment, reference))
+        frame = pd.DataFrame(
+            [
+                {"reference": name, "scenario": scenario}
+                | _log_ratio(treatment[..., [i]], reference[..., [i]])
+                | {"p_wilcoxon": paired_wilcoxon(ours[:, i], theirs[:, i])}
+                for i, scenario in enumerate(TEST_SCENARIOS)
+            ]
+        )
+        frame["p_holm"] = holm(frame.p_wilcoxon)
+        frames.append(frame)
+    return pd.concat(frames, ignore_index=True)
+
+
+def seeds_against(table: pd.DataFrame, reference: str) -> pd.DataFrame:
+    """Every training run of every variant on its own, over the seven scenarios."""
+    seeds = seeds_of(table, TREATMENT)
+    base = waiting_cube(table, reference, seeds)
+    return pd.DataFrame(
+        [
+            {"treatment": name, "training_seed": run, "reference": reference}
+            | _log_ratio(waiting_cube(table, name, seeds)[[run]], base)
+            for name in DQN_VARIANTS
+            for run in TRAINING_RUNS
+        ]
+    )
 
 
 def analyze_confirmation(results: Path, out_dir: Path, jobs=None) -> None:
@@ -243,7 +284,7 @@ def analyze_confirmation(results: Path, out_dir: Path, jobs=None) -> None:
         {
             "planned": planned_comparisons(table),
             "summary": summary_table(table),
-            "per_scenario": per_scenario(table, TREATMENT, TUNED),
+            "per_scenario": per_scenario(table),
             "seeds": seeds_against(table, "max_pressure"),
             "collapses": collapses(table),
         },
