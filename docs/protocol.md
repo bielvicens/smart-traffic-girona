@@ -128,7 +128,8 @@ Untrained networks vary widely between seeds, and PPO learns much more slowly th
 
 **Written after the test.** Nothing above this line has been changed, and the results of the test
 stay as they are. This addendum was committed before any demand with seeds 30000 or higher was
-generated.
+generated and before `dqn_occfix` was trained. It replaces a first version (commit `a54ec13`,
+never run) that had neither that variant nor 50 demand seeds.
 
 ## What the test showed
 
@@ -157,58 +158,116 @@ There are two different failures:
    timers at 300 s) and stops changing, and so does its greedy action. In the purest case a single
    vehicle waited 3500 s at a red light with the rest of the junction empty. A saturated waiting
    time never appeared in 864,000 junction decisions on training demand with the final weights and
-   5 % of random actions; in collapsed episodes it is 30 % of them. Random actions (5 %) or a maximum red end most of these locks.
+   5 % of random actions; in collapsed episodes it is 30 % of them. Random actions (5 %) or a
+   maximum red end most of these locks.
 2. **The network locks by itself (the rest).** Three unsignalised junctions some 40 m apart, about
-   200 m or more from any controlled one, block each other in a ring at `surge` demand. It happens under
-   max-pressure too, in about 5 % of episodes. Its absence from the 20 test episodes is compatible
-   with that rate (probability 0.36). No signal controller of this study can undo it.
+   200 m or more from any controlled one, block each other in a ring at `surge` demand. It happens
+   under max-pressure too, in about 5 % of episodes. Its absence from the 20 test episodes is
+   compatible with that rate (probability 0.36). No signal controller of this study can undo it.
 
 The downstream occupancy the DQN observes is 100 times smaller than intended, because SUMO returns
 a fraction where its documentation says a percentage. The DQN was in practice blind to full exits
-(removing the feature changes 0.1 % of its actions). It probably contributes to the first failure;
-showing it would need retraining, which is not done here.
+(removing the feature changes 0.1 % of its actions). Whether that contributes to the first failure
+is one of the questions below.
 
-## The corrected variant
+## Two corrections, alone and together
 
-`dqn_max_red`: the same weights as `dqn`, without retraining, under the rule max-pressure already
-had. A phase with vehicles that has been red for 45 s is served next, the longest red first,
-respecting the minimum green. The original `dqn` is kept and evaluated next to it.
+| Controller | Occupancy | Maximum red | Training |
+|---|---|---|---|
+| `dqn` | as in the test | none | weights of the test |
+| `dqn_max_red` | as in the test | 45 s | weights of the test |
+| `dqn_occfix` | 0 to 1 | none | new, seeds 0-4 |
+| `dqn_occfix_max_red` | 0 to 1 | 45 s | the weights of `dqn_occfix` |
 
-- The 45 s are those of the max-pressure baseline, not tuned for the DQN. On development demand
-  30, 45, 60, 90 and 120 s all wait less than max-pressure on average over the four tuning
-  scenarios (8.0, 7.7, 7.6, 7.5 and 7.4 s against 9.0 s); 90 or 120 s would be slightly better
-  (`experiments/control/diagnosis/max_red_sweep.csv`).
-- The comparison with max-pressure is between two controllers with the same safeguard. Actuated
-  control has a 60 s maximum green and fixed time a 42 s cycle, so none can hold a red for ever.
-- The safeguard costs waiting time where nothing was wrong: about 10 % more than the original DQN
-  outside `surge` on development demand.
-- `surge` and `incident` are no longer unseen for this variant: they motivated the correction.
+- **Maximum red.** The rule max-pressure already had: a phase with vehicles that has been red for
+  45 s is served next, the longest red first, respecting the minimum green. The 45 s are those of
+  the baseline, not tuned for the DQN. On development demand 30, 45, 60, 90 and 120 s all wait less
+  than max-pressure on average over the four tuning scenarios (8.0, 7.7, 7.6, 7.5 and 7.4 s against
+  9.0 s; `experiments/control/diagnosis/max_red_sweep.csv`). It has a cost where nothing was wrong:
+  about 10 % more waiting than `dqn` outside `surge` on development demand.
+- **Occupancy.** `dqn_occfix` observes the mean occupancy of the exits of each phase between 0 and
+  1, each lane capped at 1. Everything else is as for `dqn`: network, hyperparameters, 200
+  episodes, training demand and its order, checkpoint rule. The old observation is unchanged.
+- Max-pressure has the same maximum red. Actuated control has a 60 s maximum green and fixed time a
+  42 s cycle, so none of the references can hold a red for ever.
+- `surge` and `incident` are no longer unseen: they motivated the corrections.
 
 ## Confirmation
 
-- **Controllers.** `dqn` and `dqn_max_red` (training seeds 0-4), max-pressure, actuated and fixed
-  time, all with the configuration of the test. Seven scenarios, demand seeds 30000-30019, never
-  used before. 1820 episodes, run once.
-- **Primary comparison.** `dqn_max_red` against max-pressure: change of the mean waiting time over
-  the seven scenarios, with the estimator, interval and decision rule of the original protocol.
-- **Hypotheses.** (H1) `dqn_max_red` waits less than max-pressure. (H2) It has fewer collapses
-  started at a controlled junction than `dqn` in `surge`; zero are expected.
-- **Secondary.** The same change against actuated, fixed time and `dqn`; the four of them again
-  without `surge`; every scenario on its own with Holm-corrected Wilcoxon tests (seven per
-  reference); every training seed against max-pressure.
-- **Collapses.** Episodes with `unfinished > 0`, always reported for every controller and scenario.
-  Differences in rate, in percentage points, use a bootstrap that resamples training seeds and
-  demand seeds. A collapse starts at a controlled junction or in the loop according to where a
-  vehicle that has not moved for 600 s at the end stopped first.
-- **Also reported.** Every metric of the original protocol. No episode is excluded.
+The four DQN controllers (training seeds 0-4), max-pressure, actuated and fixed time, the last three
+as in the test. Seven scenarios, demand seeds 30000-30049, never used before. 8050 episodes, run
+once, whatever the training curves of `dqn_occfix` look like. No episode is excluded.
 
-**Expected limits, stated in advance.** The network lock should hit about one in twenty `surge`
-episodes under every controller, and one such episode can multiply its waiting time by 5 to 90. The
-primary comparison can therefore come out inconclusive again; this is why the version without
-`surge` is fixed here, as secondary. Resampling the development episodes, 20 demand seeds detect H2
-about half of the time, and the difference in all collapses in `surge` about 6 % of the time. "No
-evidence of a difference" in collapses must not be read as "the correction does not work", nor the
-other way round.
+### Primary comparison
 
-Run with `python scripts/confirm.py`. Results go to `experiments/control/confirmation.csv` and
-`experiments/control/confirmation_tables/`; the original files are not touched.
+**`dqn_occfix_max_red` against max-pressure: change of the mean waiting time over the six scenarios
+other than `surge`**, with the estimator and the 95 % interval of the original protocol. "Better"
+or "worse" only if the interval excludes zero.
+
+- **Why this controller.** It is the one with every known defect corrected and with the same
+  safeguard as its reference. It is chosen before it exists, so not for its results.
+- **Why without `surge`.** The estimator of the test averages one ratio per demand seed. The
+  network locks by itself in about 5 % of `surge` episodes and multiplies their waiting time by 5
+  to 90. A lock of one DQN run then adds hundreds of percent or more to its ratio, while a lock of
+  max-pressure lowers it by 100 % at most. Drawing both sides from the same 100 max-pressure
+  episodes, two identical controllers would differ by +265 % on average in `surge`, and by +38 %
+  over the seven scenarios. That comparison cannot be primary. The same effect may have inflated
+  the +84 % of the test, on top of the real collapses of the DQN.
+- `surge` is not hidden: whoever quotes the primary result has to quote the `surge` rows with it.
+
+### Secondary comparisons
+
+Bootstrap p-values (10,000 resamples, two-sided), with Holm's correction over these eight. The
+verdict uses the corrected p-value at 0.05; the intervals shown are not corrected.
+
+| | Treatment | Reference | Measure | Scenarios | Question |
+|---|---|---|---|---|---|
+| S1 | `dqn_occfix_max_red` | max-pressure | waiting, ratio of means | all seven | Does it still win with `surge` in? |
+| S2 | `dqn_max_red` | max-pressure | waiting | without `surge` | Is the maximum red enough, without training? |
+| S3 | `dqn_occfix_max_red` | `dqn_max_red` | waiting | without `surge` | Does seeing full exits help? |
+| S4 | `dqn_occfix_max_red` | actuated | waiting | without `surge` | |
+| S5 | `dqn_occfix_max_red` | fixed time | waiting | without `surge` | |
+| S6 | `dqn_max_red` | `dqn` | collapses at junctions | `surge` | Does the maximum red remove them? |
+| S7 | `dqn_occfix` | `dqn` | collapses at junctions | `surge` | Did the wrong occupancy cause them? |
+| S8 | `dqn_occfix_max_red` | `dqn_occfix` | collapses at junctions | `surge` | As S6, with the new weights |
+
+"Ratio of means" divides the mean waiting time of each scenario over all the demand seeds, and then
+averages the scenarios. It treats a lock on either side alike, but it is still very noisy in
+`surge`.
+
+**Expected.** Better in the primary comparison, S2, S4, S5 and S6. No expectation for S1, S3 and S7.
+S8 depends on S7: if the occupancy alone removes the collapses, there is nothing left to remove.
+
+### Collapses
+
+An episode collapses if it ends with `unfinished > 0`. Counts are reported for every controller and
+scenario, separated by origin: a **controlled junction** or the **unsignalised loop**, whichever
+holds the vehicle that stopped first among those that have not moved for 600 s at the end. Rates are
+compared in percentage points, resampling training seeds and demand seeds; two controllers with the
+same weights resample their training seeds together.
+
+Collapses in the loop are expected in about 5 % of `surge` episodes under **every** controller. They
+are compared with max-pressure for description only. An episode locked first at a junction cannot be
+counted in the loop, so removing the first kind can raise the second.
+
+### Descriptive, without claims
+
+The primary comparison with `surge` and the estimator of the test, for continuity; `dqn_max_red` and
+`dqn_occfix` against `dqn`; all the collapses, and those of the loop, against max-pressure; every
+metric of the original protocol; every training seed of the four DQN controllers against
+max-pressure without `surge`; and every scenario on its own for `dqn_occfix_max_red`, with the
+Wilcoxon tests of the original protocol (Holm over the seven scenarios of each reference).
+
+### Limits known in advance
+
+Resampling the development episodes, 50 demand seeds detect S6 about three times out of four even
+at the strictest Holm threshold. The power of S3 and S7 is unknown. Five training seeds are few.
+
+## Order of work
+
+1. `python scripts/run_matrix.py --runs occfix`
+2. `python scripts/confirm.py`, which refuses to start before the five runs are finished, generates
+   the demand and records its hashes.
+
+Results go to `experiments/control/confirmation.csv` and `experiments/control/confirmation_tables/`
+(`planned` holds the comparisons above). The files of the test are not touched.
