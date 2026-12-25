@@ -15,7 +15,13 @@ import pandas as pd
 
 from girona_traffic.routes import DEVELOPMENT_SEEDS, prepare_routes, route_jobs
 from girona_traffic.scenarios import PROJECT_ROOT
-from girona_traffic.tuning import TUNING_SCENARIOS, run_config, select, tuning_jobs
+from girona_traffic.tuning import (
+    TUNING_SCENARIOS,
+    primary_baseline,
+    run_config,
+    select,
+    tuning_jobs,
+)
 
 TUNING_CSV = PROJECT_ROOT / "experiments" / "control" / "tuning.csv"
 CONTROL_JSON = PROJECT_ROOT / "configs" / "control.json"
@@ -46,6 +52,7 @@ def main() -> None:
         "selection": "lowest mean waiting_time",
         "scenarios": list(TUNING_SCENARIOS),
         "seeds": list(DEVELOPMENT_SEEDS),
+        "primary": primary_baseline(winners),
         "baselines": winners,
     }
     CONTROL_JSON.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")

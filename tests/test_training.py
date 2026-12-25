@@ -39,7 +39,8 @@ def test_every_training_route_is_used_once_in_an_order_set_by_the_run_seed() -> 
 
 
 def test_the_normal_only_ablation_trains_on_normal_demand() -> None:
-    demand = [training_demand(VARIANTS["dqn_normal"], 3, e) for e in range(40)]
+    demand = [training_demand(VARIANTS["dqn_normal"], 3, e) for e in range(120)]
+    assert len(NORMAL_ONLY_SEEDS) == len(TRAINING_SEEDS)
     assert sorted(seed for _, seed in demand) == list(NORMAL_ONLY_SEEDS)
     assert {scenario for scenario, _ in demand} == {load_scenario("normal")}
 

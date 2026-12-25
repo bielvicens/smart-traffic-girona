@@ -19,10 +19,11 @@ from girona_traffic.simulate import run_episode
 
 TUNING_SCENARIOS = ("low", "normal", "peak", "variable")
 FIXED_CYCLES = (42, 50, 60, 75, 90)
-ACTUATED_MAX_GAPS = (2.0, 3.0, 4.0)
+ACTUATED_MAX_GAPS = (2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
 ACTUATED_MAX_DURATIONS = (30, 60)
 PRESSURE_THRESHOLDS = (0, 1, 2)
-PRESSURE_COUNTS = ("halting", "vehicles")
+MOVING_WEIGHTS = (0.0, 0.5, 1.0)  # of a moving vehicle against a halted one
+MAXIMUM_REDS = (None, 30, 45, 60, 90)  # seconds
 # The plan imported with the network: reported next to the tuned ones, never selected.
 UNTUNED = "fixed_default"
 
@@ -42,8 +43,12 @@ def grid() -> list[Config]:
         for gap, dur in product(ACTUATED_MAX_GAPS, ACTUATED_MAX_DURATIONS)
     ]
     configs += [
-        Config("max_pressure", f"theta={t},count={count}", {"theta": t, "count": count})
-        for t, count in product(PRESSURE_THRESHOLDS, PRESSURE_COUNTS)
+        Config(
+            "max_pressure",
+            f"theta={theta},moving={weight:g},max_red={red or 'none'}",
+            {"theta": theta, "moving_weight": weight, "max_red": red},
+        )
+        for theta, weight, red in product(PRESSURE_THRESHOLDS, MOVING_WEIGHTS, MAXIMUM_REDS)
     ]
     return configs
 
@@ -95,3 +100,8 @@ def select(rows: Iterable[dict]) -> dict[str, dict]:
         if family not in best or mean < best[family]["waiting_time"]:
             best[family] = {"config": config, "params": json.loads(params), "waiting_time": mean}
     return best
+
+
+def primary_baseline(winners: dict[str, dict]) -> str:
+    """The family to compare the learned controller against, chosen on development demand."""
+    return min(winners, key=lambda family: winners[family]["waiting_time"])

@@ -19,7 +19,7 @@ from girona_traffic.scenarios import (
 )
 
 TRAINING_SEEDS = tuple(range(10000, 10120))
-NORMAL_ONLY_SEEDS = tuple(range(10000, 10040))  # ablation A2
+NORMAL_ONLY_SEEDS = tuple(range(10000, 10120))  # ablation A2, as many as TRAINING_SEEDS
 DEVELOPMENT_SEEDS = (15000, 15001, 15002)
 TEST_SEEDS = tuple(range(20000, 20020))  # not to be used before the protocol is committed
 SPLITS = ("train", "normal_only", "dev", "test")
@@ -38,7 +38,19 @@ def route_jobs(split: str) -> list[Job]:
     return [(split, load_scenario(name), seed) for name in TEST_SCENARIOS for seed in seeds]
 
 
-def _generate(job: Job) -> dict[str, str]:
+def unique_jobs(jobs: list[Job]) -> list[Job]:
+    """One job per demand file: scenarios can share theirs."""
+    files = {}
+    for job in jobs:
+        files.setdefault(job[1].route_file_for_seed(job[2]), job)
+    return list(files.values())
+
+
+def _generate(job: Job) -> None:
+    ensure_route_file(job[1], job[2])
+
+
+def _row(job: Job) -> dict[str, str]:
     split, scenario, seed = job
     route_file = ensure_route_file(scenario, seed)
     content = route_file.read_bytes().replace(b"\r\n", b"\n")
@@ -53,23 +65,46 @@ def _generate(job: Job) -> dict[str, str]:
     }
 
 
-def prepare_routes(jobs: list[Job], manifest: Path, workers: int = 4) -> None:
-    """Generate the missing files and merge their rows into `manifest`."""
+Key = tuple[str, str, int]
 
-    def key(row: dict[str, str]) -> tuple[str, str, int]:
-        return row["split"], row["scenario"], int(row["seed"])
 
-    rows = {}
-    if manifest.exists():
-        with manifest.open(newline="", encoding="utf-8") as file:
-            rows = {key(row): row for row in csv.DictReader(file)}
+def _key(row: dict[str, str]) -> Key:
+    return row["split"], row["scenario"], int(row["seed"])
+
+
+def _read_manifest(manifest: Path) -> dict[Key, dict[str, str]]:
+    if not manifest.exists():
+        return {}
+    with manifest.open(newline="", encoding="utf-8") as file:
+        return {_key(row): row for row in csv.DictReader(file)}
+
+
+def _generate_rows(jobs: list[Job], workers: int) -> list[dict[str, str]]:
+    """Generate the missing files and describe the demand of every job."""
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-        for row in pool.map(_generate, jobs):
-            rows[key(row)] = row
+        list(pool.map(_generate, unique_jobs(jobs)))
+    return [_row(job) for job in jobs]
+
+
+def prepare_routes(jobs: list[Job], manifest: Path, workers: int = 4) -> None:
+    """Generate the missing files and merge their rows into `manifest`."""
+    rows = _read_manifest(manifest)
+    rows |= {_key(row): row for row in _generate_rows(jobs, workers)}
 
     manifest.parent.mkdir(parents=True, exist_ok=True)
     with manifest.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, MANIFEST_COLUMNS, lineterminator="\n")
         writer.writeheader()
-        writer.writerows(rows[k] for k in sorted(rows))
+        writer.writerows(rows[key] for key in sorted(rows))
+
+
+def verify_routes(jobs: list[Job], manifest: Path, workers: int = 4) -> None:
+    """Generate the missing files and fail unless all match `manifest`, which is not changed."""
+    expected = _read_manifest(manifest)
+    for row in _generate_rows(jobs, workers):
+        name = f"{row['split']} {row['scenario']} {row['seed']}"
+        if _key(row) not in expected:
+            raise RuntimeError(f"Demand '{name}' is not in the manifest {manifest}.")
+        if row["sha256"] != expected[_key(row)]["sha256"]:
+            raise RuntimeError(f"Demand '{name}' differs from the manifest: {row['file']}.")

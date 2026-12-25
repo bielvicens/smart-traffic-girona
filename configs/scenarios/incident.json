@@ -3,6 +3,7 @@
   "description": "Baseline demand with a temporary passenger-vehicle closure and rerouting.",
   "duration_seconds": 3600,
   "seed": 42,
+  "demand": "normal",
   "demand_blocks": [
     {
       "begin_seconds": 0,
