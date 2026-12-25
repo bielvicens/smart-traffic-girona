@@ -128,6 +128,13 @@ class Recorder:
         print(", ".join(f"{key}={value}" for key, value in row.items()), flush=True)
 
 
+def run_paths(variant_name: str, seed: int, out_dir: Path) -> tuple[Path, Path]:
+    """The learning curve and the checkpoint of one run."""
+    name = f"{variant_name}_seed{seed}"
+    suffix = ".zip" if VARIANTS[variant_name].algorithm == "ppo" else ".pt"
+    return Path(out_dir) / f"{name}.csv", Path(out_dir) / "checkpoints" / f"{name}{suffix}"
+
+
 def train(
     variant_name: str,
     seed: int,
@@ -141,11 +148,7 @@ def train(
         raise ValueError(f"Variant must be one of {tuple(VARIANTS)}, got {variant_name!r}.")
     torch.set_num_threads(1)
     variant = VARIANTS[variant_name]
-    name = f"{variant_name}_seed{seed}"
-    out_dir = Path(out_dir)
-    curve = out_dir / f"{name}.csv"
-    suffix = ".zip" if variant.algorithm == "ppo" else ".pt"
-    checkpoint = out_dir / "checkpoints" / f"{name}{suffix}"
+    curve, checkpoint = run_paths(variant_name, seed, out_dir)
     demand = partial(training_demand, variant, seed)
     env = TrafficEnv(reward=variant.reward, observation=variant.observation)
     evaluate = partial(evaluate_controller, observation=variant.observation)

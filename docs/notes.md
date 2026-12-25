@@ -39,14 +39,23 @@
 
 ## Baseline tuning (development seeds 15000-15002; `low`, `normal`, `peak`, `variable`)
 
-- Mean waiting time of the winners: max-pressure (theta 0, halted vehicles) 11.3 s, actuated
-  (max gap 4 s, max duration 60 s) 13.7 s, fixed (42 s cycle) 22.4 s. The imported plan gives 31.8 s.
-- The fixed-time winner is the shortest cycle possible with three phases and a 10 s minimum green,
-  and the actuated winner sits at the largest max gap tried (max gap 3 and 4 differ by 0.03 s).
-- Max-pressure with theta of 1 or 2, or counting all vehicles, starves movements: with theta above 0
-  single vehicles wait over an hour and some never finish. The winner does not (longest wait 104 s).
-  The full grid, with `unfinished` and `waiting_max`, is in `experiments/control/tuning.csv`. No
-  maximum green was added.
+- Mean waiting time of the winners: max-pressure 9.0 s, actuated 13.3 s, fixed 22.1 s. The imported
+  plan gives 31.5 s. Max-pressure is therefore the primary baseline.
+- Max-pressure: theta 0, moving vehicles weigh half a halted one, maximum red 45 s. The maximum red
+  only forces phases that have vehicles (forcing empty ones too was clearly worse in a spike).
+- Actuated: max gap 3 s, maximum green 60 s. Gaps 4 to 8 s are worse.
+- Fixed time: 42 s, the shortest cycle possible with three phases and a 10 s minimum green.
+- Without a maximum red, max-pressure with theta of 1 or 2 starves movements (waits over an hour and
+  unfinished vehicles). The full grid is in `experiments/control/tuning.csv`.
+- `fixed_default` is the program imported with the network and does not follow the common signal
+  rules: no 1 s all-red after each green (some plans have a single 1 s one per cycle), and one green
+  of 6 s, under the 10 s minimum. It is a reference point, not a like-for-like baseline.
+
+## Demand independence
+
+- Scenarios sharing a seed draw independent demand: the scenario name enters the block seeds.
+  `incident` is the exception on purpose: it is `normal` demand with a closure, the same file.
+- Ablation A2 (`dqn_normal`) trains on 120 routes of `normal`, as many as the mixed demand.
 
 ## Learning
 
@@ -65,12 +74,16 @@
 
 ## Pilot (DQN, seed 0, 60 episodes, `experiments/control/pilot/`)
 
-Mean waiting time on the 8 validation routes: DQN 7.2 s, max-pressure 10.8 s, actuated 13.3 s, fixed
-tuned 22.2 s, imported plan 31.6 s. The gate (beat tuned fixed time) is passed without changing any
-hyperparameter. These are development routes used to choose the checkpoint: not a result to report.
-- Untrained DQN networks (seeds 0-5) range from 24 s to 4640 s on the same routes, some with a
-  gridlocked network; the pilot's seed 0 gives 1414 s before training. The 7.2 s is learned. An
-  untrained-network row is worth reporting: some random networks already behave like a rough
-  queue-serving rule, so seeds matter.
+The gate (beat tuned fixed time) was passed without changing any hyperparameter. It ran before the
+demand seeds became independent and before max-pressure was tuned further, so its curve is not
+comparable with the matrix. Its checkpoint on the current validation routes: DQN 7.45 s,
+max-pressure 9.15 s, actuated 13.4 s, fixed 22.2 s, imported plan 31.5 s. These are development
+routes: not a result to report.
+
+Measured with the earlier demand, on the validation routes of that time:
+
+- Untrained DQN networks (seeds 0-5) range from 24 s to 4640 s, some with a gridlocked network; the
+  pilot's seed 0 gives 1414 s before training, so what the pilot reached was learned. Some random
+  networks already behave like a rough queue-serving rule, so training seeds matter.
 - PPO was checked for 40 episodes (seed 0): mean reward went from -0.085 to about -0.03 and the
   waiting time of its greedy policy from 4564 s (2 episodes) to 136 s. It learns far more slowly.

@@ -20,7 +20,7 @@ CONFIG_DIRECTORY = PROJECT_ROOT / "configs" / "scenarios"
 SIMULATION_DIRECTORY = PROJECT_ROOT / "simulation"
 NETWORK_FILE = SIMULATION_DIRECTORY / "girona_gran_via_eixample.net.xml"
 # Part of every demand file name: bump it when the generation below changes.
-GENERATOR_VERSION = 3
+GENERATOR_VERSION = 4
 # A departure position is drawn anywhere on the origin edge. On an edge shorter than a
 # vehicle plus its minimum gap, the vehicle is inserted on top of another one.
 MIN_ORIGIN_METRES = 7.5
@@ -60,20 +60,29 @@ class Scenario:
     routes: Path | None = None  # fixed demand file, used instead of generating one
     angle: float = 90.0  # preferred direction of travel, degrees from north
     angle_factor: float = 1.0  # 1 means no preferred direction
+    demand: str | None = None  # scenario whose demand this one runs on, instead of its own
 
-    def route_file_for_seed(self, seed: int) -> Path:
-        # the signature keeps a cached file from being reused for a different demand
-        parameters = (
-            GENERATOR_VERSION,
-            _network_digest(),
+    @property
+    def demand_name(self) -> str:
+        """Scenarios of different names draw independent demand for the same seed."""
+        return self.demand or self.name
+
+    @property
+    def demand_settings(self) -> tuple:
+        return (
             self.demand_blocks,
             self.fringe_factor,
             self.min_distance_meters,
             self.angle,
             self.angle_factor,
         )
+
+    def route_file_for_seed(self, seed: int) -> Path:
+        # the signature keeps a cached file from being reused for a different demand
+        parameters = (GENERATOR_VERSION, _network_digest(), *self.demand_settings)
         signature = hashlib.sha256(repr(parameters).encode()).hexdigest()[:8]
-        return SIMULATION_DIRECTORY / "generated" / f"{self.name}_seed_{seed}_{signature}.rou.xml"
+        name = f"{self.demand_name}_seed_{seed}_{signature}.rou.xml"
+        return SIMULATION_DIRECTORY / "generated" / name
 
     @property
     def additional_file(self) -> Path | None:
@@ -157,14 +166,16 @@ def load_scenario(name: str) -> Scenario:
         incident=incident,
         angle=config.get("angle", 90.0),
         angle_factor=config.get("angle_factor", 1.0),
+        demand=config.get("demand"),
     )
     validate_scenario(scenario)
     return scenario
 
 
-def block_seed(seed: int, block: int) -> int:
-    """randomTrips seed of one demand block, independent between seeds and blocks."""
-    return int(np.random.SeedSequence([seed, block]).generate_state(1)[0] >> 1)
+def block_seed(seed: int, block: int, demand_name: str) -> int:
+    """randomTrips seed of one demand block, independent between demands, seeds and blocks."""
+    demand = int.from_bytes(hashlib.sha256(demand_name.encode()).digest()[:4], "big")
+    return int(np.random.SeedSequence([seed, block, demand]).generate_state(1)[0] >> 1)
 
 
 def sample_training_scenario(seed: int) -> Scenario:
@@ -194,6 +205,11 @@ def validate_scenario(scenario: Scenario) -> None:
         raise ValueError(f"Scenario name '{scenario.name}' does not match its config file.")
     if scenario.duration_seconds <= 0 or not scenario.demand_blocks:
         raise ValueError("A scenario must have a positive duration and at least one demand block.")
+
+    if scenario.demand:
+        source = load_scenario(scenario.demand)
+        if scenario.demand_settings != source.demand_settings:
+            raise ValueError(f"Sharing '{scenario.demand}' demand needs the same demand settings.")
 
     previous_end = 0
     for block in scenario.demand_blocks:
@@ -314,12 +330,12 @@ def generate_route_file(scenario: Scenario, output_file: Path, seed: int) -> Non
                 "--min-distance",
                 str(scenario.min_distance_meters),
                 "--seed",
-                str(block_seed(seed, index)),
+                str(block_seed(seed, index, scenario.demand_name)),
                 "--validate",
                 "--remove-loops",
                 "--random-departpos",
                 "--prefix",
-                f"{scenario.name}_{index}_",
+                f"{scenario.demand_name}_{index}_",
             ]
             subprocess.run(command, check=True, cwd=PROJECT_ROOT)
             route_files.append(route_file)

@@ -41,6 +41,7 @@ simulation/generated/
 # Experiment artifacts
 models/**
 experiments/control/pilot/checkpoints/
+experiments/control/logs/
 experiments/**/artifacts/
 experiments/**/runs/
 

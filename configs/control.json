@@ -11,29 +11,31 @@
     15001,
     15002
   ],
+  "primary": "max_pressure",
   "baselines": {
     "fixed": {
       "config": "cycle=42",
       "params": {
         "cycle": 42
       },
-      "waiting_time": 22.421660052910056
+      "waiting_time": 22.066154100529104
     },
     "actuated": {
-      "config": "max_gap=4,max_dur=60",
+      "config": "max_gap=3,max_dur=60",
       "params": {
-        "max_gap": 4.0,
+        "max_gap": 3.0,
         "max_dur": 60
       },
-      "waiting_time": 13.665763888888888
+      "waiting_time": 13.29426917989418
     },
     "max_pressure": {
-      "config": "theta=0,count=halting",
+      "config": "theta=0,moving=0.5,max_red=45",
       "params": {
         "theta": 0,
-        "count": "halting"
+        "moving_weight": 0.5,
+        "max_red": 45
       },
-      "waiting_time": 11.321696428571428
+      "waiting_time": 9.024527116402117
     }
   }
 }
