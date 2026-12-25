@@ -1,0 +1,26 @@
+role,measure,scenarios,treatment,reference,estimate,low,high,p_value,p_holm,verdict
+primary,waiting_log_ratio,all,dqn_occfix_max_red,max_pressure,-15.318540956817179,-17.722089525475884,-12.321734182738332,0.00019998000199980003,,better
+descriptive,all_collapses,all,dqn_occfix_max_red,max_pressure,0.5142857142857143,-0.4,1.5428571428571431,0.27117288271172885,,descriptive
+descriptive,all_collapses,surge,dqn_occfix_max_red,max_pressure,3.2,-2.8000000000000003,9.600000000000001,0.30016998300169984,,descriptive
+secondary,waiting_time,without surge,dqn_occfix_max_red,max_pressure,-2.53816504913895,-17.785123695205282,70.917077143308,0.5543445655434457,1.0,no evidence of a difference
+secondary,waiting_time,without surge,dqn_max_red,max_pressure,-16.804922075506042,-17.40460775365188,-16.15578300096324,0.00019998000199980003,0.0015998400159984002,better
+secondary,waiting_time,without surge,dqn_occfix_max_red,dqn_max_red,18.034132978013616,-0.9623033089994171,110.06614433946496,0.9065093490650935,1.0,no evidence of a difference
+secondary,waiting_time,without surge,dqn_occfix_max_red,actuated,-36.28413416714146,-45.13178895483242,5.864283393230339,0.06179382061793821,0.24717528247175283,no evidence of a difference
+secondary,waiting_time,without surge,dqn_occfix_max_red,fixed,-61.23752371325366,-66.22800353014757,-37.55395607497139,0.0011998800119988001,0.008399160083991601,better
+secondary,junction_collapses,surge,dqn_max_red,dqn,-7.6,-15.600000000000003,-1.6,0.0091990800919908,0.045995400459954004,better
+secondary,junction_collapses,surge,dqn_occfix,dqn,0.40000000000000036,-10.0,10.8,0.9625037496250375,1.0,no evidence of a difference
+secondary,junction_collapses,surge,dqn_occfix_max_red,dqn_occfix,-8.0,-16.8,-2.0,0.0023997600239976003,0.014398560143985602,better
+descriptive,waiting_time,all,dqn_occfix_max_red,max_pressure,5.796794599264544,-15.101393149960913,72.13815119085396,0.956904309569043,,descriptive
+descriptive,waiting_ratio_of_means,all,dqn_occfix_max_red,max_pressure,3.6194026023198322,-19.802937838951152,70.9481372984262,0.9017098290170983,,descriptive
+descriptive,waiting_log_ratio,all,dqn,max_pressure,-19.546022718541238,-22.60805127808444,-15.944688215919147,0.00019998000199980003,,descriptive
+descriptive,waiting_log_ratio,all,dqn_max_red,max_pressure,-15.715543690527634,-18.017522306865683,-13.30548075771921,0.00019998000199980003,,descriptive
+descriptive,waiting_log_ratio,all,dqn_occfix,max_pressure,-19.422882547203514,-22.652980641478337,-15.477134961147286,0.00019998000199980003,,descriptive
+descriptive,waiting_time,without surge,dqn_max_red,dqn,10.337709888849938,9.021746747310603,11.831585962811944,0.00019998000199980003,,descriptive
+descriptive,waiting_time,without surge,dqn_occfix,dqn,10.22949252421535,-0.9532304457270865,59.72477291681401,0.43075692430756923,,descriptive
+descriptive,all_collapses,surge,dqn,max_pressure,10.0,1.2000000000000002,19.599999999999998,0.029797020297970205,,descriptive
+descriptive,all_collapses,surge,dqn_max_red,max_pressure,0.8,-4.8,5.6000000000000005,0.7195280471952805,,descriptive
+descriptive,all_collapses,surge,dqn_occfix,max_pressure,8.799999999999999,0.3999999999999999,18.8,0.043995600439956005,,descriptive
+descriptive,loop_collapses,surge,dqn,max_pressure,2.4,-3.5999999999999996,8.0,0.40535946405359463,,descriptive
+descriptive,loop_collapses,surge,dqn_max_red,max_pressure,0.8,-4.8,5.6000000000000005,0.7195280471952805,,descriptive
+descriptive,loop_collapses,surge,dqn_occfix,max_pressure,0.8,-4.8,5.6,0.7203279672032796,,descriptive
+descriptive,loop_collapses,surge,dqn_occfix_max_red,max_pressure,3.2,-2.8000000000000003,9.600000000000001,0.30016998300169984,,descriptive
