@@ -42,6 +42,8 @@ simulation/generated/
 models/**
 experiments/control/pilot/checkpoints/
 experiments/control/logs/
+experiments/control/results_dev.csv
+experiments/control/*.partial
 experiments/**/artifacts/
 experiments/**/runs/
 
