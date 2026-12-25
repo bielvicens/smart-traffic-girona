@@ -1,20 +1,20 @@
-# Girona Gran Via–Eixample SUMO scenario
+# SUMO network of the Gran Via / Eixample area of Girona
 
-## MVP area
-
-The first digital twin covers a compact road network around Gran Via de Jaume I and the Eixample district of Girona.
+## Area
 
 - Source bounding box in WGS84: `2.8175,41.9790,2.8255,41.9855` (`west,south,east,north`)
-- OpenStreetMap source: `data/osm/girona_gran_via_eixample.osm`
-- Network conversion retains the largest connected component usable by passenger vehicles.
-- The generated network contains 261 edges, 150 junctions, and 14 traffic-light controllers.
-- The repository provides five 3,600-second, seeded passenger-demand scenarios: low, normal, peak, variable, and incident.
+- OpenStreetMap extract: `data/osm/girona_gran_via_eixample.osm`
+  (© OpenStreetMap contributors, ODbL)
+- The conversion keeps the largest connected component usable by passenger vehicles.
+- Result: 261 edges, 150 junctions and 14 traffic lights. Ten have two or three green phases and are
+  controlled in the experiments; four have a single green.
 
-The network intentionally stays small enough for repeatable baseline and reinforcement-learning experiments. The OSM import is a structural model: OSM geometry, lane data, and signal metadata require later manual validation before the model can support real-world claims.
+It is a structural model: lanes, turns and signal plans have not been validated against the real
+streets, and no demand data were used.
 
 ## Generate the network
 
-From the repository root in PowerShell:
+The versioned file is the one used by every result. It was made with, from the repository root:
 
 ```powershell
 $env:SUMO_HOME = 'C:\Program Files (x86)\Eclipse\Sumo'
@@ -28,24 +28,19 @@ $env:SUMO_HOME = 'C:\Program Files (x86)\Eclipse\Sumo'
   --keep-edges.postload --remove-edges.isolated
 ```
 
-## Generate scenario demand
+Running it again overwrites the network. Demand file names carry a signature of the network, so a
+changed network gives new demand.
 
-Scenario definitions are versioned in `configs/scenarios/`. Install the package
-(`pip install -e .[dev]`), then generate a demand file deterministically with:
+## Demand
+
+The seven scenarios are in `configs/scenarios/`: `low`, `normal`, `peak`, `variable`, `incident`,
+`surge` and `directional`, each with 3600 s of seeded `randomTrips` demand. After installing the
+package (see the [main README](../README.md#reproduce)):
 
 ```powershell
-.\.venv\Scripts\python.exe -m girona_traffic.scenarios normal --seed 42
+python -m girona_traffic.scenarios normal --seed 42
 ```
 
-Files are written to `simulation/generated/`, which is not versioned. Their names carry a signature
-of the network, the demand settings and the generator version, so a change produces a new file. The variable scenario combines low, peak, and low demand blocks. The
-incident scenario also writes `simulation/additional/incident.add.xml`, which temporarily closes an
-edge and reroutes passenger vehicles.
-
-## Validation checklist
-
-1. Confirm that vehicles enter, traverse, and leave the network without teleportation.
-2. Confirm the incident closure reroutes vehicles between simulation seconds 1,200 and 1,800.
-3. Inspect every imported traffic-light controller in NetEdit.
-4. Record any changed lane, connection, or signal-plan assumption in this directory or an experiment
-   configuration.
+Files are written to `simulation/generated/`, which is not versioned. `incident` uses the demand of
+`normal` and `simulation/additional/incident.add.xml`, which closes an edge from 1200 to 1800 s and
+reroutes vehicles.
