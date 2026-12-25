@@ -1,17 +1,19 @@
-"""Confirmation after the test: the DQN under a maximum red, on demand nobody has used.
+"""Confirmation after the test, on demand nobody has used: see the addendum of docs/protocol.md.
 
-See the addendum of docs/protocol.md. The statistics are those of the original analysis, plus a
-count of collapsed episodes: those that end with vehicles still in the network. Each one is
-attributed to a controlled junction or to the unsignalised loop that locks by itself.
+Two corrections of the DQN, alone and together: a maximum red, which needs no training, and the
+downstream occupancy in its right scale, which needs a new one. Collapsed episodes, those that end
+with vehicles still in the network, are attributed to a controlled junction or to the unsignalised
+loop that locks by itself.
 """
 
 from __future__ import annotations
 
-import json
 import xml.etree.ElementTree as ElementTree
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from girona_traffic.analysis import (
@@ -19,7 +21,6 @@ from girona_traffic.analysis import (
     comparison,
     load_results,
     per_scenario,
-    per_training_seed,
     seeds_of,
     summary_table,
     verdict,
@@ -27,23 +28,73 @@ from girona_traffic.analysis import (
     write_tables,
 )
 from girona_traffic.env import TrafficEnv
-from girona_traffic.evaluation import RESULT_COLUMNS, EvaluationJob, run_job
+from girona_traffic.evaluation import RESULT_COLUMNS, SAFEGUARDED, EvaluationJob, run_job
 from girona_traffic.routes import CONFIRMATION_SEEDS, DEVELOPMENT_SEEDS
 from girona_traffic.scenarios import NETWORK_FILE, TEST_SCENARIOS
 from girona_traffic.simulate import MAX_SECONDS
-from girona_traffic.statistics import hierarchical_bootstrap
+from girona_traffic.statistics import (
+    CONFIDENCE_PERCENTILES,
+    bootstrap_change,
+    holm,
+    resampled_changes,
+    resampled_differences,
+    resampled_ratios_of_means,
+    two_sided_pvalue,
+)
 
-TREATMENT = "dqn_max_red"
-ORIGINAL = "dqn"
+DQN_VARIANTS = ("dqn", "dqn_max_red", "dqn_occfix", "dqn_occfix_max_red")
+TREATMENT = "dqn_occfix_max_red"  # both corrections; chosen before training `dqn_occfix`
 TRAINING_RUNS = range(5)
+SCENARIO_GROUPS = {
+    "without surge": tuple(name for name in TEST_SCENARIOS if name != "surge"),
+    "surge": ("surge",),
+    "all": tuple(TEST_SCENARIOS),
+}
 # Three unsignalised junctions some 40 m apart, far from the controlled ones. Their queues can
 # block each other in a ring under every controller, max-pressure included.
 LOOP_JUNCTIONS = ("772003111", "772112529", "772151883")
 LOCKED_SECONDS = 600  # without moving
 LOCK_COLUMNS = ("junction_lock_start", "loop_lock_start")
 CONFIRMATION_COLUMNS = (*RESULT_COLUMNS, *LOCK_COLUMNS)
-ORIGINS = ("collapsed", "started_at_junction", "started_in_loop")
-COLLAPSE_SCENARIOS = ("incident", "surge")  # the only ones where the test saw collapses
+COLLAPSES = {  # measure -> column of `mark_collapses`
+    "all_collapses": "collapsed",
+    "junction_collapses": "started_at_junction",
+    "loop_collapses": "started_in_loop",
+}
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """One row of the plan. Waiting times change in percent, collapse rates in points."""
+
+    role: str
+    measure: str
+    scenarios: str
+    treatment: str
+    reference: str
+
+
+PLAN = (
+    Comparison("primary", "waiting_time", "without surge", TREATMENT, "max_pressure"),
+    # corrected together with Holm
+    Comparison("secondary", "waiting_ratio_of_means", "all", TREATMENT, "max_pressure"),
+    Comparison("secondary", "waiting_time", "without surge", "dqn_max_red", "max_pressure"),
+    Comparison("secondary", "waiting_time", "without surge", TREATMENT, "dqn_max_red"),
+    Comparison("secondary", "waiting_time", "without surge", TREATMENT, "actuated"),
+    Comparison("secondary", "waiting_time", "without surge", TREATMENT, "fixed"),
+    Comparison("secondary", "junction_collapses", "surge", "dqn_max_red", "dqn"),
+    Comparison("secondary", "junction_collapses", "surge", "dqn_occfix", "dqn"),
+    Comparison("secondary", "junction_collapses", "surge", TREATMENT, "dqn_occfix"),
+    # no claim is made from these
+    Comparison("descriptive", "waiting_time", "all", TREATMENT, "max_pressure"),
+    Comparison("descriptive", "waiting_time", "without surge", "dqn_max_red", "dqn"),
+    Comparison("descriptive", "waiting_time", "without surge", "dqn_occfix", "dqn"),
+    *(
+        Comparison("descriptive", measure, "surge", name, "max_pressure")
+        for measure in ("all_collapses", "loop_collapses")
+        for name in DQN_VARIANTS
+    ),
+)
 
 
 @cache
@@ -95,7 +146,7 @@ def run_confirmation_job(job: EvaluationJob, control_dir: Path, baselines: dict)
 def confirmation_jobs(split: str = "confirmation") -> list[EvaluationJob]:
     """The episodes of the addendum; with split "dev", the same on development demand."""
     demand = {"confirmation": CONFIRMATION_SEEDS, "dev": DEVELOPMENT_SEEDS}[split]
-    controllers = [(name, run) for name in (ORIGINAL, TREATMENT) for run in TRAINING_RUNS]
+    controllers = [(name, run) for name in DQN_VARIANTS for run in TRAINING_RUNS]
     controllers += [(name, None) for name in TUNED]
     return [
         EvaluationJob(name, run, scenario, seed)
@@ -103,30 +154,6 @@ def confirmation_jobs(split: str = "confirmation") -> list[EvaluationJob]:
         for scenario in TEST_SCENARIOS
         for seed in demand
     ]
-
-
-def comparisons(table: pd.DataFrame, references: tuple[str, ...]) -> pd.DataFrame:
-    """Waiting time against each reference; the first one, over all the scenarios, is primary."""
-    seeds = seeds_of(table, TREATMENT)
-    treatment = waiting_cube(table, TREATMENT, seeds)
-    parts = {
-        "all": list(range(len(TEST_SCENARIOS))),
-        "without surge": [i for i, name in enumerate(TEST_SCENARIOS) if name != "surge"],
-    }
-    rows = []
-    for scenarios, columns in parts.items():
-        for reference in references:
-            is_primary = scenarios == "all" and reference == references[0]
-            cube = waiting_cube(table, reference, seeds)
-            rows.append(
-                {
-                    "scenarios": scenarios,
-                    "reference": reference,
-                    "role": "primary" if is_primary else "secondary",
-                }
-                | comparison(treatment[..., columns], cube[..., columns])
-            )
-    return pd.DataFrame(rows)
 
 
 def mark_collapses(table: pd.DataFrame) -> pd.DataFrame:
@@ -144,56 +171,81 @@ def mark_collapses(table: pd.DataFrame) -> pd.DataFrame:
 def collapses(table: pd.DataFrame) -> pd.DataFrame:
     counts = mark_collapses(table).groupby(["controller", "scenario"], sort=True)
     return counts.agg(
-        **{column: (column, "sum") for column in ORIGINS},
+        **{column: (column, "sum") for column in COLLAPSES.values()},
         unfinished=("unfinished", "sum"),
         episodes=("unfinished", "size"),
     ).reset_index()
 
 
-def collapse_comparisons(table: pd.DataFrame, references: tuple[str, ...]) -> pd.DataFrame:
-    """Difference in collapse rate, in percentage points: all collapses, and by junctions.
+def _estimate(row: Comparison, table: pd.DataFrame) -> tuple[float, np.ndarray]:
+    seeds = seeds_of(table, row.treatment)
+    columns = [TEST_SCENARIOS.index(name) for name in SCENARIO_GROUPS[row.scenarios]]
+    values = COLLAPSES.get(row.measure, "waiting_time")
+    treatment, reference = (
+        waiting_cube(table, name, seeds, values)[..., columns]
+        for name in (row.treatment, row.reference)
+    )
+    if row.measure in COLLAPSES:
+        same_weights = SAFEGUARDED.get(row.treatment) == row.reference
+        return resampled_differences(treatment, reference, same_weights)
+    if row.measure == "waiting_ratio_of_means":
+        return resampled_ratios_of_means(treatment, reference)
+    return bootstrap_change(treatment, reference, n=1)[0], resampled_changes(treatment, reference)
 
-    Against the original DQN the pairs share their weights as well as their demand.
-    """
+
+def planned_comparisons(table: pd.DataFrame) -> pd.DataFrame:
+    """Every comparison of the plan, with Holm's correction over the secondary ones."""
     table = mark_collapses(table)
-    seeds = seeds_of(table, TREATMENT)
     rows = []
-    for kind, column in (("any", "collapsed"), ("junction", "started_at_junction")):
-        treatment = waiting_cube(table, TREATMENT, seeds, column)
-        for reference in references:
-            difference = 100.0 * (treatment - waiting_cube(table, reference, seeds, column))
-            parts = {"all": difference.mean(axis=2)}
-            for name in COLLAPSE_SCENARIOS:
-                parts[name] = difference[:, :, TEST_SCENARIOS.index(name)]
-            for scenario, matrix in parts.items():
-                mean, low, high = hierarchical_bootstrap(matrix)
-                rows.append(
-                    {
-                        "kind": kind,
-                        "reference": reference,
-                        "scenario": scenario,
-                        "difference_points": mean,
-                        "low": low,
-                        "high": high,
-                        "verdict": verdict(low, high),
-                    }
-                )
+    for row in PLAN:
+        estimate, draws = _estimate(row, table)
+        low, high = np.percentile(draws, CONFIDENCE_PERCENTILES)
+        rows.append(
+            vars(row)
+            | {
+                "estimate": estimate,
+                "low": low,
+                "high": high,
+                "p_value": two_sided_pvalue(draws),
+                "p_holm": np.nan,
+                "verdict": verdict(low, high) if row.role == "primary" else row.role,
+            }
+        )
+    planned = pd.DataFrame(rows)
+    secondary = planned.role == "secondary"
+    planned.loc[secondary, "p_holm"] = holm(planned.p_value[secondary])
+    for index in planned.index[secondary]:
+        estimate, p_holm = planned.loc[index, ["estimate", "p_holm"]]
+        planned.loc[index, "verdict"] = (
+            verdict(estimate, estimate) if p_holm < 0.05 else verdict(-1, 1)
+        )
+    return planned
+
+
+def seeds_against(table: pd.DataFrame, reference: str) -> pd.DataFrame:
+    """Every training run of every variant on its own, without `surge`."""
+    seeds = seeds_of(table, TREATMENT)
+    columns = [TEST_SCENARIOS.index(name) for name in SCENARIO_GROUPS["without surge"]]
+    base = waiting_cube(table, reference, seeds)[..., columns]
+    rows = []
+    for name in DQN_VARIANTS:
+        cube = waiting_cube(table, name, seeds)[..., columns]
+        for run in TRAINING_RUNS:
+            alone = comparison(cube[run : run + 1], base)
+            rows.append({"treatment": name, "training_seed": run, "reference": reference} | alone)
     return pd.DataFrame(rows)
 
 
-def analyze_confirmation(results: Path, control_json: Path, out_dir: Path, jobs=None) -> None:
+def analyze_confirmation(results: Path, out_dir: Path, jobs=None) -> None:
     """Write every table as CSV and Markdown."""
     table = load_results(results, jobs or confirmation_jobs())
-    primary = json.loads(Path(control_json).read_text(encoding="utf-8"))["primary"]
-    references = (primary, *(name for name in TUNED if name != primary), ORIGINAL)
     write_tables(
         {
+            "planned": planned_comparisons(table),
             "summary": summary_table(table),
-            "comparisons": comparisons(table, references),
-            "per_scenario": per_scenario(table, TREATMENT, references),
-            "seeds": per_training_seed(table, primary, TREATMENT),
+            "per_scenario": per_scenario(table, TREATMENT, TUNED),
+            "seeds": seeds_against(table, "max_pressure"),
             "collapses": collapses(table),
-            "collapse_comparisons": collapse_comparisons(table, references),
         },
         out_dir,
     )

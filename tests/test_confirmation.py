@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import json
 from collections import Counter
 
 import numpy as np
@@ -29,12 +28,21 @@ from girona_traffic.routes import (
     route_jobs,
 )
 from girona_traffic.scenarios import TEST_SCENARIOS
+from girona_traffic.statistics import holm
 
-FACTORS = {"max_pressure": 1.0, "dqn": 0.8, "dqn_max_red": 0.8, "actuated": 1.6, "fixed": 2.0}
+FACTORS = {
+    "max_pressure": 1.0,
+    "dqn": 0.8,
+    "dqn_max_red": 0.9,
+    "dqn_occfix": 0.7,
+    "dqn_occfix_max_red": 0.72,
+    "actuated": 1.6,
+    "fixed": 2.0,
+}
 
 
 def test_the_confirmation_uses_new_demand_that_no_other_script_generates() -> None:
-    assert CONFIRMATION_SEEDS == tuple(range(30000, 30020))
+    assert CONFIRMATION_SEEDS == tuple(range(30000, 30050))
     assert not set(CONFIRMATION_SEEDS) & {*TRAINING_SEEDS, *DEVELOPMENT_SEEDS, *TEST_SEEDS}
     assert "confirmation" not in SPLITS
     jobs = route_jobs("confirmation")
@@ -42,16 +50,18 @@ def test_the_confirmation_uses_new_demand_that_no_other_script_generates() -> No
     assert {seed for _, _, seed in jobs} == set(CONFIRMATION_SEEDS)
 
 
-def test_both_dqns_and_the_three_tuned_baselines_run_on_every_demand() -> None:
+def test_four_dqns_and_the_three_tuned_baselines_run_on_every_demand() -> None:
     jobs = confirmation_jobs()
 
-    assert len(jobs) == len(set(jobs)) == 1820
+    assert len(jobs) == len(set(jobs)) == 8050
     assert Counter(job.controller for job in jobs) == {
-        "dqn": 700,
-        "dqn_max_red": 700,
-        "max_pressure": 140,
-        "actuated": 140,
-        "fixed": 140,
+        "dqn": 1750,
+        "dqn_max_red": 1750,
+        "dqn_occfix": 1750,
+        "dqn_occfix_max_red": 1750,
+        "max_pressure": 350,
+        "actuated": 350,
+        "fixed": 350,
     }
     assert {job.demand_seed for job in jobs} == set(CONFIRMATION_SEEDS)
     assert {job.demand_seed for job in confirmation_jobs("dev")} == set(DEVELOPMENT_SEEDS)
@@ -81,47 +91,62 @@ def tables(tmp_path):
                     else "",
                 }
             )
-    control = tmp_path / "control.json"
-    control.write_text(json.dumps({"primary": "max_pressure"}), encoding="utf-8")
-    analyze_confirmation(results, control, tmp_path / "tables")
+    analyze_confirmation(results, tmp_path / "tables")
     return {file.stem: pd.read_csv(file) for file in (tmp_path / "tables").glob("*.csv")}
 
 
-def test_the_primary_comparison_is_the_safeguarded_dqn_against_max_pressure(tables) -> None:
-    comparisons = tables["comparisons"].set_index(["scenarios", "reference"])
+def test_there_is_one_primary_comparison_and_it_leaves_surge_out(tables) -> None:
+    planned = tables["planned"]
 
-    primary = comparisons[comparisons.role == "primary"]
-    assert primary.index.tolist() == [("all", "max_pressure")]
-    assert primary.change_percent.tolist() == pytest.approx([-20])
-    assert set(comparisons.index) == {
-        (scenarios, reference)
-        for scenarios in ("all", "without surge")
-        for reference in ("max_pressure", "actuated", "fixed", "dqn")
-    }
-    # the collapses of the DQN are all in `surge`
-    assert comparisons.change_percent[("all", "dqn")] < 0
-    assert comparisons.change_percent[("without surge", "dqn")] == pytest.approx(0)
-    assert sorted(tables["seeds"].training_seed) == [0, 1, 2, 3, 4]
-    assert len(tables["per_scenario"]) == 4 * len(TEST_SCENARIOS)
+    primary = planned[planned.role == "primary"]
+    assert len(primary) == 1
+    (row,) = primary.to_dict("records")
+    assert (row["treatment"], row["reference"]) == ("dqn_occfix_max_red", "max_pressure")
+    assert (row["measure"], row["scenarios"]) == ("waiting_time", "without surge")
+    assert row["estimate"] == pytest.approx(-28)
+    assert row["verdict"] == "better"
+
+
+def test_only_the_secondary_comparisons_share_the_holm_correction(tables) -> None:
+    planned = tables["planned"]
+    secondary = planned[planned.role == "secondary"]
+
+    assert len(secondary) == 8
+    assert secondary.p_holm.tolist() == pytest.approx(holm(secondary.p_value).tolist())
+    assert planned[planned.role != "secondary"].p_holm.isna().all()
+    # descriptive rows carry no verdict
+    assert set(planned[planned.role == "descriptive"].verdict) == {"descriptive"}
+
+
+def test_collapses_at_junctions_and_in_the_loop_are_compared_apart(tables) -> None:
+    planned = tables["planned"].set_index(["measure", "scenarios", "treatment", "reference"])
+
+    junction = planned.loc[("junction_collapses", "surge", "dqn_max_red", "dqn")]
+    assert junction.estimate == pytest.approx(-40)  # percentage points
+    assert junction.verdict == "better"
+    loop = planned.loc[("loop_collapses", "surge", "dqn", "max_pressure")]
+    assert loop.estimate == pytest.approx(10)
+    assert loop.role == "descriptive"
 
 
 def test_collapses_are_counted_by_where_they_start(tables) -> None:
     collapses = tables["collapses"].set_index(["controller", "scenario"])
 
-    assert len(collapses) == 5 * len(TEST_SCENARIOS)
+    assert len(collapses) == 7 * len(TEST_SCENARIOS)
     columns = ["collapsed", "started_at_junction", "started_in_loop", "episodes"]
-    assert collapses.loc[("dqn", "surge"), columns].tolist() == [50, 40, 10, 100]
-    assert collapses.collapsed.sum() == 50
+    assert collapses.loc[("dqn", "surge"), columns].tolist() == [125, 100, 25, 250]
+    assert collapses.collapsed.sum() == 125
 
 
-def test_collapse_rates_are_compared_in_percentage_points(tables) -> None:
-    change = tables["collapse_comparisons"].set_index(["kind", "reference", "scenario"])
+def test_every_training_seed_and_scenario_is_reported(tables) -> None:
+    seeds = tables["seeds"].set_index(["treatment", "training_seed"])
+    assert len(seeds) == 4 * 5
+    assert seeds.change_percent[("dqn_max_red", 3)] == pytest.approx(-10)
 
-    assert change.difference_points[("any", "dqn", "surge")] == pytest.approx(-50)
-    assert change.verdict[("any", "dqn", "surge")] == "better"
-    assert change.difference_points[("any", "dqn", "all")] == pytest.approx(-50 / 7)
-    assert change.difference_points[("junction", "dqn", "surge")] == pytest.approx(-40)
-    assert change.verdict[("any", "max_pressure", "surge")] == "no evidence of a difference"
+    per_scenario = tables["per_scenario"]
+    assert set(per_scenario.reference) == {"max_pressure", "actuated", "fixed"}
+    assert len(per_scenario) == 3 * len(TEST_SCENARIOS)
+    assert per_scenario.change_percent[0] == pytest.approx(-28)
 
 
 def test_the_start_of_a_lock_is_read_from_the_vehicles_that_have_not_moved(small_scenario) -> None:

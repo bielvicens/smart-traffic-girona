@@ -137,10 +137,10 @@ def per_scenario(
     return pd.concat(frames, ignore_index=True)
 
 
-def per_training_seed(table: pd.DataFrame, primary: str, treatment: str = "dqn") -> pd.DataFrame:
+def per_training_seed(table: pd.DataFrame, primary: str) -> pd.DataFrame:
     """Every training run of the DQN on its own, so that the worst one is visible."""
-    seeds = seeds_of(table, treatment)
-    dqn = waiting_cube(table, treatment, seeds)
+    seeds = seeds_of(table, "dqn")
+    dqn = waiting_cube(table, "dqn", seeds)
     base = waiting_cube(table, primary, seeds)
     rows = []
     for index in range(len(dqn)):
