@@ -1,6 +1,6 @@
 # Working notes
 
-Notes taken while building the study, kept as they were. The results are in `report/README.md`.
+Notes taken while building the study, lightly edited since. The results are in `report/README.md`.
 
 ## Signals and observation
 

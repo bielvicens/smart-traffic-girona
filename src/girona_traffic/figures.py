@@ -202,8 +202,9 @@ def scenario_waiting(table: pd.DataFrame, out: Path) -> None:
             axes.errorbar(x, mean, yerr=[mean - low, high - mean], fmt="o", ms=5, lw=1.5,
                           color=colour, label=name)
         axes.set_xticks(range(len(TEST_SCENARIOS)), TEST_SCENARIOS)
-        axes.set_ylabel("Mean waiting time (s)")
-        axes.set_ylim(bottom=0)
+        axes.set_ylabel("Mean waiting time (s, log scale)")
+        axes.set_yscale("log")
+        axes.yaxis.set_major_formatter("{x:g}")
         axes.grid(axis="y")
         axes.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=len(CONTROLLERS))
         _save(figure, out)
