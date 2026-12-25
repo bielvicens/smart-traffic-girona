@@ -42,8 +42,9 @@ The questions of the protocol ([docs/protocol.md](../docs/protocol.md)):
 ## 2. Related work
 
 - **Max-pressure** (Varaiya, 2013) chooses phases from local queues only and maximises throughput in
-  a store-and-forward queueing model. It uses the same information as a learned controller without
-  training, so it is the key baseline here. The version used is a practical variant (section 5.1).
+  a store-and-forward queueing model. It uses local information, like
+  a learned controller, and needs no training, so it is the key baseline here. The DQN here also sees
+  accumulated waiting time and exit occupancy. The version used is a practical variant (section 5.1).
 - **PressLight** (Wei et al., 2019) designs the reward and state of an RL agent from max-pressure
   theory, for arterial networks.
 - **FRAP** (Zheng et al., 2019) is a network built on competition between phases, invariant to flips
@@ -54,7 +55,7 @@ The questions of the protocol ([docs/protocol.md](../docs/protocol.md)):
 - **sumo-rl** (Alegre, 2019) wraps SUMO as an RL environment. This project has its own environment,
   to control signal transitions exactly.
 
-None of these methods is reimplemented, and no comparison with their published figures is possible.
+Apart from the max-pressure variant, none of these methods is reimplemented, and no comparison with their published figures is possible.
 
 ## 3. What was wrong in v1
 
@@ -158,7 +159,8 @@ Everything ran on a 4-core laptop CPU, without a GPU.
 ## 6. Protocol
 
 The protocol was committed (`79fc06f`) before any test demand was generated, and is not registered
-anywhere else: the git history is the evidence of the order.
+anywhere else: the local git history is the only evidence of the order, without an external
+timestamp.
 
 - **Primary comparison:** DQN against max-pressure, chosen as the best baseline on development
   demand. Change of waiting time per demand seed and scenario, averaged over the 20 test seeds and 7
@@ -207,8 +209,9 @@ Only the fourth has an interval that excludes zero. Five seeds are few.
 
 ![Training curves](../experiments/control/figures/curves.png)
 
-The curves show validation episodes within the training range, and give no hint of the failures that
-the test found.
+The curves show validation episodes within the training range. They gave only isolated warnings (for
+example, seed 0 left 84 vehicles unfinished at episode 50), which the selected checkpoints did not
+show.
 
 ### 7.1 Ablations and PPO
 
@@ -345,6 +348,12 @@ which the estimator of the test weighs heavily.
 - Without any safeguard the DQN scores -19.5 % on the geometric mean, *better* than the primary
   result, with 30 gridlocks in 1750 episodes. This is why the geometric mean alone does not
   identify a better controller.
+
+- The confirmed controller does not beat the simpler fix (descriptive, not a preregistered choice):
+  `dqn_max_red`, without retraining, scores -15.7 % on the geometric mean, with 7 of 250 `surge`
+  gridlocks against 13 and none in `incident`.
+- The one `incident` gridlock of the confirmed controller did not occur with the same weights without
+  the maximum red (`dqn_occfix`) on that demand. One case does not establish the cause.
 
 All five training seeds of the confirmed controller are between -11.7 % and -16.6 % against
 max-pressure.

@@ -13,8 +13,9 @@ DQN (45 s maximum red) waited **15.3 % less** (95 % CI 12.3 to 17.7 %).
 Read that figure together with these:
 
 - It still gridlocked in **13 of 250** very-high-demand (`surge`) episodes against 1 of 50 for
-  max-pressure, all starting at unsignalised junctions, and once at a signalised junction during a
-  road closure.
+  max-pressure, all starting at unsignalised junctions.
+- It also gridlocked once at a signalised junction during a road closure (`incident`). The same
+  weights without the maximum red did not on that demand; one case does not establish the cause.
 - Leaving `surge` out and using the original estimator, there is no evidence of a difference
   (-2.5 %, 95 % CI -17.8 to +70.9 %).
 
@@ -49,9 +50,9 @@ change, so it can be negative where rare gridlocks make the arithmetic mean of t
    and evaluation, tuned baselines, five training seeds, bootstrap intervals.
 3. **Diagnosed the gridlocks** on development demand: the DQN could hold a red for ever, and three
    unsignalised junctions lock each other. Then a confirmation on fresh demand.
-4. **The maximum red** removed the gridlocks that start at signals under the highest demand (one
-   remained in the road closure), at about 10 % more waiting elsewhere. Fixing a bug in one
-   observation feature did not.
+4. **The maximum red** removed the gridlocks that start at signals under the highest demand, at
+   about 10 % more waiting elsewhere, although one new signal gridlock appeared in the road closure
+   scenario. Fixing a bug in one observation feature did not remove the gridlocks.
 
 Method, all results, ablations and limitations: **[report/README.md](report/README.md)**.
 Protocol and its post-test addendum: [docs/protocol.md](docs/protocol.md).
@@ -82,9 +83,9 @@ From scratch, into a new folder `runs/` so that the versioned results stay as th
 CPU, every step can be stopped and resumed):
 
 ```powershell
-python scripts/prepare_routes.py
 python scripts/run_matrix.py --out runs
 python scripts/evaluate.py --control-dir runs
+python scripts/analyze.py --results runs/results.csv --out runs/tables
 python scripts/run_matrix.py --runs occfix --out runs
 python scripts/confirm.py --control-dir runs --out-dir runs
 ```
