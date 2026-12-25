@@ -67,10 +67,13 @@
 
 ## Timing and budget (i5-10300H, 4 cores, 4 processes at once, `scripts/benchmark.py --learning`)
 
-- Training episode with DQN updates: 12.3 s on average (9.9 to 16.8). Evaluation episode: 4.4 s.
-  Peak memory per process: 340 MB, flat over 120 reset/close cycles.
-- 17 runs x 200 episodes = 2.9 h, plus 17 x 64 validation episodes = 0.3 h: about 3.2 h, below the
-  4 h limit, so the number of episodes is not reduced. Final evaluation: about 40 min more.
+- Training episode with DQN updates: 14.0 s on average (12.6 to 16.5). Evaluation episode: 4.1 s.
+  Peak memory per process: 330 MB, flat over 120 reset/close cycles.
+- 17 runs x 200 episodes = 3.3 h, plus 17 x 64 validation episodes = 0.3 h: about 3.6 h on an idle
+  machine, below the 4 h limit, so the number of episodes is not reduced. PPO runs are cheaper, but
+  while its policy gridlocks the network each of its validation episodes takes far longer.
+- Final evaluation: 2100 episodes, about 35 min; longer if some controller gridlocks (up to 7200
+  simulated seconds per episode).
 
 ## Pilot (DQN, seed 0, 60 episodes, `experiments/control/pilot/`)
 
