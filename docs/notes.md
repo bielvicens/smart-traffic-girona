@@ -101,8 +101,8 @@ Conclusions and rates are in the addendum of `docs/protocol.md`. What was tried 
   `incident` collapse reproduced (training seed 3, demand 15069) starts there.
 - **Is the gridlock inevitable?** Not when it starts at a junction: on the 13 `surge` episodes that
   collapsed with seeds 15000-15019, a 45 s maximum red avoids 12 (the other one locks in the
-  unsignalised loop), and 5 % of random actions also avoid 12. It is irreversible once formed: max-pressure taking over at 5000 s emptied the network
-  in 3 of the 13 by 10800 s.
+  unsignalised loop), and 5 % of random actions also avoid 12. It is irreversible once formed:
+  max-pressure taking over at 5000 s emptied the network in 3 of the 13 by 10800 s.
 - **Is a full exit the reason not to serve the red phase?** No: it is the held green that is
   blocked. One minute into the 10 locks that start at a junction (seeds 15000-15019), the held
   green had a full exit in 8, and in 9 the red phase of `cluster_482350926_...` had a lane with a
@@ -111,8 +111,9 @@ Conclusions and rates are in the addendum of `docs/protocol.md`. What was tried 
   would mean changing the network, and every result with it.
 - **Unit of the downstream occupancy.** `lane.getLastStepOccupancy` returns a fraction (0.68 for a
   66 m lane with nine vehicles), not the percentage in its documentation, so the feature is divided
-  by 100 twice. It is left as it is because the weights were trained with it. A retrained DQN
-  should fix it first. Max-pressure uses vehicle counts and is not affected.
+  by 100 twice. The observations `per_phase` and `aggregated` keep the error, for the weights
+  trained with them; `per_phase_occfix` (variant `dqn_occfix`) corrects it. Max-pressure uses
+  vehicle counts and is not affected.
 - Demand seeds 15003-15099 are not in `experiments/control/routes.csv`; the generator recreates
   them from the seed. In `diagnosis/episodes.csv` the lock columns are the second at which the
   first vehicle of each place stopped for good. `diagnosis/max_red_sweep.csv` uses 15000-15002.
