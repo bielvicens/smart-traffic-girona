@@ -25,7 +25,8 @@ OBSERVATIONS = ("per_phase", "aggregated")
 class JunctionState:
     features: np.ndarray  # (junctions, phases, FEATURES) float32
     mask: np.ndarray  # (junctions, phases) bool, valid actions
-    pressure: np.ndarray  # (junctions, phases) float32
+    pressure: np.ndarray  # (junctions, phases) float32, halted vehicles
+    vehicle_pressure: np.ndarray  # the same counting every vehicle
 
 
 @dataclass(frozen=True)
@@ -119,13 +120,15 @@ def phase_features(phase: PhaseLanes, lanes: Mapping[str, LaneReading]) -> list[
     ]
 
 
-def phase_pressure(phase: PhaseLanes, lanes: Mapping[str, LaneReading]) -> float:
-    """Halted upstream minus halted downstream; permissive-only lanes weigh half."""
+def phase_pressure(
+    phase: PhaseLanes, lanes: Mapping[str, LaneReading], field: str = "halting"
+) -> float:
+    """Vehicles (halted or all) upstream minus downstream; permissive-only lanes weigh half."""
     total = 0.0
     for lane, targets in phase.downstream.items():
-        downstream = sum(lanes[target].halting for target in targets) / len(targets)
+        downstream = sum(getattr(lanes[target], field) for target in targets) / len(targets)
         weight = 1.0 if lane in phase.priority else 0.5
-        total += weight * (_total(phase, lanes, (lane,), "halting") - downstream)
+        total += weight * (_total(phase, lanes, (lane,), field) - downstream)
     return total
 
 
@@ -283,6 +286,7 @@ class TrafficEnv:
         shape = (len(self.junctions), MAX_PHASES)
         features = np.zeros((*shape, FEATURES), dtype=np.float32)
         pressure = np.zeros(shape, dtype=np.float32)
+        vehicle_pressure = np.zeros(shape, dtype=np.float32)
         mask = np.zeros(shape, dtype=bool)
         for j, (machine, phases) in enumerate(zip(self.machines, self._phases, strict=True)):
             for p, phase in enumerate(phases):
@@ -295,5 +299,11 @@ class TrafficEnv:
                     min(seconds / 60, 5.0),
                 ]
                 pressure[j, p] = phase_pressure(phase, readings)
+                vehicle_pressure[j, p] = phase_pressure(phase, readings, "vehicles")
                 mask[j, p] = current or machine.can_switch
-        return JunctionState(features=features, mask=mask, pressure=pressure)
+        return JunctionState(
+            features=features,
+            mask=mask,
+            pressure=pressure,
+            vehicle_pressure=vehicle_pressure,
+        )

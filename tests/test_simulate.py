@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from conftest import RandomController, Recorder
 
+from girona_traffic.controllers import MaxPressure
 from girona_traffic.env import TrafficEnv
 from girona_traffic.programs import build_actuated, build_fixed, read_junctions
 from girona_traffic.scenarios import load_scenario
@@ -116,9 +117,10 @@ def test_uncontrolled_signals_identical(small_scenario, tmp_path) -> None:
     actuated = recorded_states(
         small_scenario, UNCONTROLLED, 100, program=build_actuated(3.0, 60, tmp_path / "a.add.xml")
     )
-    controlled = recorded_states(small_scenario, UNCONTROLLED, 100, controller=RandomController())
+    pressure = recorded_states(small_scenario, UNCONTROLLED, 100, controller=MaxPressure())
+    random = recorded_states(small_scenario, UNCONTROLLED, 100, controller=RandomController())
 
-    assert fixed == actuated == controlled
+    assert fixed == actuated == pressure == random
     # the imported 82/3/5 program, not a permanent green
     for states in fixed.values():
         assert {sum(1 for _ in run) for _, run in groupby(states[90:180], key=str)} == {82, 3, 5}
@@ -198,14 +200,7 @@ def test_network_halting_adds_up_to_the_waiting_time(small_scenario, tmp_path) -
     assert halted == pytest.approx(waited, rel=0.05)
 
 
-class MostPressure:
-    name = "most_pressure"
-
-    def act(self, state) -> np.ndarray:
-        return np.where(state.mask, state.pressure, -np.inf).argmax(axis=1)
-
-
 def test_serving_the_most_pressed_phase_does_not_gridlock(small_scenario) -> None:
     """With blind approaches a phase was never served and vehicles never arrived."""
-    metrics = run_episode(MostPressure(), small_scenario, seed=7)
+    metrics = run_episode(MaxPressure(), small_scenario, seed=7)
     assert (metrics.completed, metrics.unfinished) == (200, 0)
