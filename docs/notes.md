@@ -90,3 +90,29 @@ Measured with the earlier demand, on the validation routes of that time:
   networks already behave like a rough queue-serving rule, so training seeds matter.
 - PPO was checked for 40 episodes (seed 0): mean reward went from -0.085 to about -0.03 and the
   waiting time of its greedy policy from 4564 s (2 episodes) to 136 s. It learns far more slowly.
+
+## Collapses of the DQN (after the test; development seeds 15000-15099 only)
+
+Conclusions and rates are in the addendum of `docs/protocol.md`. What was tried and ruled out:
+
+- **Which junctions.** The locks caused by the DQN start at `cluster_482350926_...` (two 21 m links
+  to the single-green light `cluster_771987417_...`) or, upstream of it, at
+  `cluster_368825355_...`. The closed edge of `incident` leaves the first one, and the only
+  `incident` collapse reproduced (training seed 3, demand 15069) starts there.
+- **Is the gridlock inevitable?** Not when it starts at a junction: on the 13 `surge` episodes that
+  collapsed with seeds 15000-15019, a 45 s maximum red avoids 12 (the other one locks in the
+  unsignalised loop), and 5 % of random actions also avoid 12. It is irreversible once formed: max-pressure taking over at 5000 s emptied the network
+  in 3 of the 13 by 10800 s.
+- **Is a full exit the reason not to serve the red phase?** No: it is the held green that is
+  blocked. One minute into the 10 locks that start at a junction (seeds 15000-15019), the held
+  green had a full exit in 8, and in 9 the red phase of `cluster_482350926_...` had a lane with a
+  free one. Once frozen, 53 of the 62 held greens with a queue had nowhere to discharge.
+- **Unsignalised loop.** Junctions 772003111, 772112529 and 772151883. Removing it from the study
+  would mean changing the network, and every result with it.
+- **Unit of the downstream occupancy.** `lane.getLastStepOccupancy` returns a fraction (0.68 for a
+  66 m lane with nine vehicles), not the percentage in its documentation, so the feature is divided
+  by 100 twice. It is left as it is because the weights were trained with it. A retrained DQN
+  should fix it first. Max-pressure uses vehicle counts and is not affected.
+- Demand seeds 15003-15099 are not in `experiments/control/routes.csv`; the generator recreates
+  them from the seed. In `diagnosis/episodes.csv` the lock columns are the second at which the
+  first vehicle of each place stopped for good. `diagnosis/max_red_sweep.csv` uses 15000-15002.
