@@ -1,55 +1,56 @@
-# Traffic prediction experiments
+# Queue-length forecasting (secondary study)
 
-This experiment predicts the **per-intersection average queue length** from the preceding five one-minute observations. The forecast horizons are 5, 10, and 15 minutes.
+Forecast the average queue at each of the 14 traffic lights 5, 10 and 15 minutes ahead from the
+last five one-minute observations (queue, vehicles, mean speed, throughput, signal phase). It is
+separate from signal control: the controllers decide every 5 s from the queue they can see, and no
+forecast is fed to them.
 
-## Dataset
+## Data
 
-- 25 SUMO runs: five demand scenarios × five route-demand seeds (`42`–`46`)
-- 14 traffic-light controllers per run
-- 60 one-minute observations per controller and run
-- 21,000 observations in `data/processed/traffic_observations.csv`
-- Input features: queue length, vehicle count, mean speed, throughput, and current traffic-light phase
-- Target: queue length at the requested future horizon
+[`data/processed/traffic_observations.csv`](../../data/processed/traffic_observations.csv), collected
+with the demand generator of the tag `v1.0` under the signal programs imported with the network.
+The current generator produces different vehicles for the same seed, so the file is used as it is
+and not regenerated.
 
-The simulation seed is fixed at `42` so that variation is attributable to the generated route demand. Each scenario/seed/intersection series is split temporally: the first 80% of target times trains models, while the final 20% tests them. This prevents targets from the test period entering the training set. The route demand is synthetic and not calibrated with observed counts.
+- Scenarios `low`, `normal`, `peak`, `incident`; demand seeds 42-46; 60 samples per run and light.
+- Split by demand seed, so by whole simulations: 42-44 train, 45 validation, 46 test.
+- `variable` is left out. The old generator seeded its second and third blocks with `seed + 1` and
+  `seed + 2`, so its runs share trips with runs of other partitions.
+- Inputs besides the five observations: the light, and the position of the target time in a 180 s
+  pattern (90 s signal cycle sampled every 60 s). The scenario name is not an input.
 
-## Models
+## Test MAE (vehicles), demand seed 46
 
-- **Persistence**: latest observed queue length
-- **Historical mean**: mean training target for each intersection
-- **Random Forest**: 300 trees using lagged traffic features plus scenario and intersection identifiers
-- **XGBoost**: gradient-boosted trees using the same features
-- **LSTM**: one-layer, hidden size 64, trained for 50 epochs on the five-step feature sequence
+| Model | 5 min | 10 min | 15 min |
+|---|---:|---:|---:|
+| LSTM, mean of 3 training seeds | 0.273 | 0.278 | 0.272 |
+| XGBoost | 0.278 | 0.279 | 0.282 |
+| Random Forest | 0.280 | 0.281 | 0.282 |
+| Last value at the same cycle position | 0.355 | 0.347 | 0.347 |
+| Historical mean per light | 0.382 | 0.380 | 0.381 |
+| Last value | 0.425 | 0.420 | 0.347 |
+
+All metrics, validation included, are in [metrics.csv](metrics.csv). The LSTM has the lowest
+validation MAE at every horizon. Its margin over the tree models is small, there is one validation
+and one test seed, and no interval is reported, so no ranking among the learned models is claimed.
+
+![Test MAE by horizon](model_comparison.png)
+
+"Last value" is much better at 15 minutes than at 5 or 10 because 15 minutes is a multiple of 180 s
+and the others are not. The baseline that reads the last value at the same cycle position removes
+that artefact.
 
 ## Reproduce
 
 ```powershell
-.\.venv\Scripts\python.exe -m girona_traffic.prediction.data_collector --seeds 5 --base-seed 42
-.\.venv\Scripts\python.exe -m girona_traffic.prediction.train_tree
-.\.venv\Scripts\python.exe -m girona_traffic.prediction.train_lstm
-.\.venv\Scripts\python.exe -m girona_traffic.prediction.evaluate
+python -m girona_traffic.prediction.train_tree    # baselines, Random Forest, XGBoost
+python -m girona_traffic.prediction.train_lstm    # 3 seeds, early stopping on validation
+python -m girona_traffic.prediction.evaluate      # metrics.csv and the figure
 ```
 
-## Results
+`predictions.csv` is written by the first two commands and is not versioned.
 
-| Horizon | Model | MAE | RMSE | R² |
-|---:|---|---:|---:|---:|
-| 5 min | LSTM | 0.2790 | 0.4943 | 0.5799 |
-| 5 min | XGBoost | 0.2827 | **0.4900** | **0.5872** |
-| 5 min | Random Forest | 0.2866 | 0.4971 | 0.5751 |
-| 5 min | Historical mean | 0.3929 | 0.6649 | 0.2398 |
-| 5 min | Persistence | 0.4126 | 0.7664 | -0.0101 |
-| 10 min | Random Forest | **0.3138** | **0.5411** | **0.4965** |
-| 10 min | XGBoost | 0.3171 | 0.5502 | 0.4795 |
-| 10 min | LSTM | 0.3215 | 0.5764 | 0.4287 |
-| 10 min | Historical mean | 0.3981 | 0.6680 | 0.2328 |
-| 10 min | Persistence | 0.4449 | 0.8194 | -0.1544 |
-| 15 min | LSTM | **0.2791** | **0.4953** | **0.5782** |
-| 15 min | XGBoost | 0.3021 | 0.5213 | 0.5328 |
-| 15 min | Random Forest | 0.3105 | 0.5346 | 0.5087 |
-| 15 min | Historical mean | 0.4067 | 0.6741 | 0.2186 |
-| 15 min | Persistence | 0.4166 | 0.8074 | -0.1208 |
+## Limits
 
-The learned models outperform both simple baselines at every horizon. No model is presumed superior: XGBoost has the best 5-minute RMSE/R², Random Forest is best at 10 minutes, and the LSTM is best at 15 minutes in this single experimental configuration. These findings require validation across more seeds and, ideally, a held-out traffic distribution before general conclusions.
-
-`predictions.csv`, `metrics.csv`, `model_comparison.png`, `run_metadata.json`, and trained LSTM checkpoints are versioned experiment outputs for this reproducible run.
+One network, synthetic demand, four scenarios that are all also seen in training, fixed tree
+hyperparameters.

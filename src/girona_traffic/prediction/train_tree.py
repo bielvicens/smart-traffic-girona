@@ -10,18 +10,17 @@ from xgboost import XGBRegressor
 from girona_traffic.prediction.baselines import (
     historical_mean_predictions,
     persistence_predictions,
+    same_cycle_position_predictions,
 )
 from girona_traffic.prediction.dataset import (
     build_supervised_dataset,
     load_observations,
-    test_frame,
     tree_matrices,
 )
-from girona_traffic.prediction.evaluate import write_predictions
+from girona_traffic.prediction.evaluate import DEFAULT_PREDICTIONS, write_predictions
 from girona_traffic.scenarios import PROJECT_ROOT
 
 DEFAULT_OBSERVATIONS = PROJECT_ROOT / "data" / "processed" / "traffic_observations.csv"
-DEFAULT_PREDICTIONS = PROJECT_ROOT / "experiments" / "prediction" / "predictions.csv"
 
 
 def parse_args() -> argparse.Namespace:
@@ -45,63 +44,52 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     observations = load_observations(args.observations)
-    if args.predictions.exists():
-        args.predictions.unlink()
+    args.predictions.unlink(missing_ok=True)
 
     for horizon_steps in args.horizons:
-        dataset = build_supervised_dataset(
-            observations,
-            window_steps=args.window_steps,
-            horizon_steps=horizon_steps,
-        )
-        train_features, train_target, test_features, test_target, _ = tree_matrices(dataset)
-        metadata = test_frame(dataset)
-        metadata["horizon_minutes"] = horizon_steps
+        dataset = build_supervised_dataset(observations, args.window_steps, horizon_steps)
+        matrices = tree_matrices(dataset)
 
-        baseline_models = {
-            "persistence": persistence_predictions(dataset),
-            "historical_mean": historical_mean_predictions(dataset),
+        for split in ("validation", "test"):
+            baselines = {
+                "persistence": persistence_predictions(dataset, split),
+                "same_cycle_position": same_cycle_position_predictions(dataset, split),
+                "historical_mean": historical_mean_predictions(dataset, split),
+            }
+            for name, predictions in baselines.items():
+                write_predictions(dataset, split, predictions, name, args.predictions)
+
+        models = {
+            "random_forest": RandomForestRegressor(
+                n_estimators=300,
+                min_samples_leaf=2,
+                random_state=args.random_state,
+                n_jobs=-1,
+            ),
+            "xgboost": XGBRegressor(
+                n_estimators=300,
+                max_depth=6,
+                learning_rate=0.05,
+                subsample=0.8,
+                colsample_bytree=0.8,
+                objective="reg:squarederror",
+                random_state=args.random_state,
+                n_jobs=1,
+            ),
         }
-        for name, predictions in baseline_models.items():
-            write_predictions(metadata, test_target, predictions, name, args.predictions)
-
-        random_forest = RandomForestRegressor(
-            n_estimators=300,
-            min_samples_leaf=2,
-            random_state=args.random_state,
-            n_jobs=-1,
-        )
-        random_forest.fit(train_features, train_target)
-        write_predictions(
-            metadata,
-            test_target,
-            random_forest.predict(test_features),
-            "random_forest",
-            args.predictions,
-        )
-
-        xgboost = XGBRegressor(
-            n_estimators=300,
-            max_depth=6,
-            learning_rate=0.05,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            objective="reg:squarederror",
-            random_state=args.random_state,
-            n_jobs=1,
-        )
-        xgboost.fit(train_features, train_target)
-        write_predictions(
-            metadata,
-            test_target,
-            xgboost.predict(test_features),
-            "xgboost",
-            args.predictions,
-        )
-        print(
-            f"horizon_minutes={horizon_steps} train_samples={len(train_target)} "
-            f"test_samples={len(test_target)}"
-        )
+        for name, model in models.items():
+            model.fit(*matrices["train"])
+            for split in ("validation", "test"):
+                write_predictions(
+                    dataset,
+                    split,
+                    model.predict(matrices[split][0]),
+                    name,
+                    args.predictions,
+                    model_seed=args.random_state,
+                )
+        sizes = {split: len(target) for split, (_, target) in matrices.items()}
+        print(f"horizon_minutes={horizon_steps} samples={sizes}", flush=True)
     print(f"predictions={args.predictions.resolve()}")
 
 
