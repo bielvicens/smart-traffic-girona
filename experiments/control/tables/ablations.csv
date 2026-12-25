@@ -1,0 +1,4 @@
+variant,question,change_percent,low,high,verdict
+dqn_pressure,pressure reward instead of the queue reward,37.37415025216875,-1.582879630913358,243.57606017521456,no evidence of a difference
+dqn_normal,training on the normal demand only,30.818890020855775,-2.2435054648092083,482.5918275388396,no evidence of a difference
+dqn_aggregated,removing the per-phase detail from the observation,75.42932937826077,67.19034321545243,86.84671906504485,worse
