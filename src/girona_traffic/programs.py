@@ -48,7 +48,8 @@ def _read_approaches(root: ElementTree.Element) -> dict[str, tuple[str, ...]]:
 
     Every lane of an edge behind is taken, because vehicles also queue on lanes from which
     they still have to change, and so are the junction-internal lanes in between. Turnarounds
-    and other traffic lights are not crossed.
+    and traffic lights are not crossed, except links that are green in every phase of a
+    controlled junction: nothing ever stops there.
     """
     edges = {
         edge.get("id"): {lane.get("id"): float(lane.get("length")) for lane in edge.findall("lane")}
@@ -56,7 +57,16 @@ def _read_approaches(root: ElementTree.Element) -> dict[str, tuple[str, ...]]:
         if edge.get("function") != "internal"
     }
     lengths = {lane: length for lanes in edges.values() for lane, length in lanes.items()}
-    stop_lines = set()
+    always_green = set()
+    for logic in root.findall("tlLogic"):
+        greens = [p.get("state") for p in logic.findall("phase") if is_green_phase(p.get("state"))]
+        if len(greens) >= 2:  # single-green lights do turn red
+            always_green |= {
+                (logic.get("id"), index)
+                for index in range(len(greens[0]))
+                if all(green[index] == "G" for green in greens)
+            }
+    signalised, stop_lines = set(), set()
     behind: dict[str, set[str]] = {}
     via: dict[str, set[str]] = {}  # lane -> internal lanes leading into it
     internal_next = {
@@ -68,9 +78,13 @@ def _read_approaches(root: ElementTree.Element) -> dict[str, tuple[str, ...]]:
         if connection.get("from") not in edges:
             continue
         lane = f"{connection.get('to')}_{connection.get('toLane')}"
-        if connection.get("tl"):
-            stop_lines.add(f"{connection.get('from')}_{connection.get('fromLane')}")
-        elif connection.get("dir") != "t":
+        if tls_id := connection.get("tl"):
+            source = f"{connection.get('from')}_{connection.get('fromLane')}"
+            signalised.add(source)
+            if (tls_id, int(connection.get("linkIndex"))) not in always_green:
+                stop_lines.add(source)
+                continue
+        if connection.get("dir") != "t":
             behind.setdefault(lane, set()).add(connection.get("from"))
             internal = connection.get("via")
             while internal:
@@ -78,7 +92,7 @@ def _read_approaches(root: ElementTree.Element) -> dict[str, tuple[str, ...]]:
                 internal = internal_next.get(internal)
 
     approaches = {}
-    for stop_line in stop_lines:
+    for stop_line in signalised:
         found: set[str] = set()
         frontier = [([stop_line], lengths[stop_line])]
         while frontier:
@@ -134,9 +148,10 @@ def _write_programs(
     out: Path,
     program: str,
     logic_type: str,
-    green_attributes: Callable[[int], dict[str, str]],
+    green_attributes: Callable[[tuple[int, ...]], list[dict[str, str]]],
     params: dict[str, str],
 ) -> Path:
+    """Write one program per junction; `green_attributes` gets its imported green durations."""
     root = ElementTree.Element("additional")
     for junction in read_junctions():
         logic = ElementTree.SubElement(
@@ -147,10 +162,10 @@ def _write_programs(
         for key, value in params.items():
             ElementTree.SubElement(logic, "param", {"key": key, "value": value})
         following = junction.greens[1:] + junction.greens[:1]
-        for green, imported, target in zip(
-            junction.greens, junction.green_durations, following, strict=True
+        for green, attributes, target in zip(
+            junction.greens, green_attributes(junction.green_durations), following, strict=True
         ):
-            ElementTree.SubElement(logic, "phase", {**green_attributes(imported), "state": green})
+            ElementTree.SubElement(logic, "phase", {**attributes, "state": green})
             yellow, all_red = transition_states(green, target)
             for seconds, state in ((YELLOW_SECONDS, yellow), (ALL_RED_SECONDS, all_red)):
                 ElementTree.SubElement(logic, "phase", {"duration": str(seconds), "state": state})
@@ -161,23 +176,54 @@ def _write_programs(
     return out
 
 
-def build_fixed(scale: float, out: Path) -> Path:
-    """Fixed-time programs: the imported greens times `scale`, never below the minimum green."""
+def split_green(cycle: int, imported: tuple[int, ...]) -> list[int]:
+    """Share the green time of a cycle like the imported greens, none below the minimum."""
+    lost = YELLOW_SECONDS + ALL_RED_SECONDS
+    shortest = len(imported) * (MIN_GREEN_SECONDS + lost)
+    if cycle < shortest:
+        raise ValueError(f"A {cycle} s cycle is too short: {len(imported)} phases need {shortest}.")
+    available = cycle - len(imported) * lost
+    floored: set[int] = set()
+    while True:
+        free = [index for index in range(len(imported)) if index not in floored]
+        budget = available - MIN_GREEN_SECONDS * len(floored)
+        total = sum(imported[index] for index in free)
+        shares = {index: budget * imported[index] / total for index in free}
+        short = {index for index in free if shares[index] < MIN_GREEN_SECONDS}
+        if not short:
+            break
+        floored |= short
+    greens = [int(shares.get(index, MIN_GREEN_SECONDS)) for index in range(len(imported))]
+    # the seconds lost to rounding go to the largest remainders
+    by_remainder = sorted(free, key=lambda index: greens[index] - shares[index])
+    for index in by_remainder[: available - sum(greens)]:
+        greens[index] += 1
+    return greens
 
-    def green(imported: int) -> dict[str, str]:
-        return {"duration": str(max(MIN_GREEN_SECONDS, round(scale * imported)))}
 
-    return _write_programs(out, "fixed", "static", green, {})
+def build_fixed(cycle: int, out: Path) -> Path:
+    """Fixed-time programs sharing one cycle length, all starting together (offset 0).
+
+    The imported green times set the proportions. Offsets are not optimised.
+    """
+
+    def greens(imported: tuple[int, ...]) -> list[dict[str, str]]:
+        return [{"duration": str(seconds)} for seconds in split_green(cycle, imported)]
+
+    return _write_programs(out, "fixed", "static", greens, {})
 
 
 def build_actuated(max_gap: float, max_dur: int, out: Path) -> Path:
     """SUMO gap-actuated programs; only green phases can be shortened or extended."""
 
-    def green(imported: int) -> dict[str, str]:
-        return {
-            "duration": str(min(max(imported, MIN_GREEN_SECONDS), max_dur)),
-            "minDur": str(MIN_GREEN_SECONDS),
-            "maxDur": str(max_dur),
-        }
+    def greens(imported: tuple[int, ...]) -> list[dict[str, str]]:
+        return [
+            {
+                "duration": str(min(max(seconds, MIN_GREEN_SECONDS), max_dur)),
+                "minDur": str(MIN_GREEN_SECONDS),
+                "maxDur": str(max_dur),
+            }
+            for seconds in imported
+        ]
 
-    return _write_programs(out, "actuated", "actuated", green, {"max-gap": str(max_gap)})
+    return _write_programs(out, "actuated", "actuated", greens, {"max-gap": str(max_gap)})

@@ -37,8 +37,8 @@ Scenario definitions are versioned in `configs/scenarios/`. Install the package
 .\.venv\Scripts\python.exe -m girona_traffic.scenarios normal --seed 42
 ```
 
-Files are written to `simulation/generated/`, which is not versioned. Pass `--force` after changing
-the network or a scenario JSON. The variable scenario combines low, peak, and low demand blocks. The
+Files are written to `simulation/generated/`, which is not versioned. Their names carry a signature
+of the network, the demand settings and the generator version, so a change produces a new file. The variable scenario combines low, peak, and low demand blocks. The
 incident scenario also writes `simulation/additional/incident.add.xml`, which temporarily closes an
 edge and reroutes passenger vehicles.
 
