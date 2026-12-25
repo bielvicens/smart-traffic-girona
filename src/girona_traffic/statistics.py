@@ -68,14 +68,28 @@ def resampled_changes(
     return (changes - 1) * 100
 
 
+def resampled_log_ratios(
+    treatment: np.ndarray, reference: np.ndarray, n: int = 10_000, seed: int = 0
+) -> tuple[float, np.ndarray]:
+    """Geometric mean of the ratios as a percentage change, and its bootstrap draws.
+
+    The logarithm is taken of every episode, before any average, so a lock counts the same on
+    either side and the sign flips if the sides are swapped. A rare lock weighs little: report
+    the collapse rate next to it.
+    """
+    ours, theirs, columns = _resample(np.log(treatment), np.log(reference), n, seed)
+    draws = np.take_along_axis(ours - theirs, columns, axis=1).mean(axis=(1, 2))
+    estimate = np.log(treatment).mean() - np.log(reference).mean()
+    return float(np.expm1(estimate) * 100), np.expm1(draws) * 100
+
+
 def resampled_ratios_of_means(
     treatment: np.ndarray, reference: np.ndarray, n: int = 10_000, seed: int = 0
 ) -> tuple[float, np.ndarray]:
     """Percentage change of the mean over demand seeds, averaged over scenarios, and its draws.
 
-    `bootstrap_change` averages one ratio per demand seed. When a rare episode locks and waits
-    tens of times longer, that average grows without limit if the treatment locks, but a lock of
-    the reference lowers it by 100 % at most: two identical controllers do not come out equal.
+    Rare locks do not cancel out here either: it is positive on average between two identical
+    controllers, though less than `bootstrap_change`.
     """
     ours, theirs, columns = _resample(treatment, reference, n, seed)
     ours = np.take_along_axis(ours, columns, axis=1).mean(axis=1)

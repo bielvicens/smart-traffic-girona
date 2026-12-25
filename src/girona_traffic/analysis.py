@@ -71,7 +71,7 @@ def verdict(low: float, high: float) -> str:
     return "no evidence of a difference"
 
 
-def comparison(treatment: np.ndarray, reference: np.ndarray) -> dict:
+def _comparison(treatment: np.ndarray, reference: np.ndarray) -> dict:
     change, low, high = bootstrap_change(treatment, reference)
     return {"change_percent": change, "low": low, "high": high, "verdict": verdict(low, high)}
 
@@ -105,26 +105,24 @@ def comparisons(table: pd.DataFrame, primary: str) -> pd.DataFrame:
             role = "outside the common rules"
         rows.append(
             {"reference": reference, "role": role}
-            | comparison(dqn, waiting_cube(table, reference, seeds))
+            | _comparison(dqn, waiting_cube(table, reference, seeds))
         )
     return pd.DataFrame(rows)
 
 
-def per_scenario(
-    table: pd.DataFrame, treatment: str = "dqn", references: tuple[str, ...] = TUNED
-) -> pd.DataFrame:
+def per_scenario(table: pd.DataFrame) -> pd.DataFrame:
     """DQN against each tuned baseline, with Holm-corrected paired Wilcoxon tests."""
-    seeds = seeds_of(table, treatment)
-    dqn = waiting_cube(table, treatment, seeds)
+    seeds = seeds_of(table, "dqn")
+    dqn = waiting_cube(table, "dqn", seeds)
     frames = []
-    for reference in references:
+    for reference in TUNED:
         base = waiting_cube(table, reference, seeds)
         rows = []
         for index, scenario in enumerate(TEST_SCENARIOS):
             column = slice(index, index + 1)
             rows.append(
                 {"reference": reference, "scenario": scenario}
-                | comparison(dqn[..., column], base[..., column])
+                | _comparison(dqn[..., column], base[..., column])
                 | {
                     "p_wilcoxon": paired_wilcoxon(
                         dqn.mean(axis=0)[:, index], base.mean(axis=0)[:, index]
@@ -144,7 +142,7 @@ def per_training_seed(table: pd.DataFrame, primary: str) -> pd.DataFrame:
     base = waiting_cube(table, primary, seeds)
     rows = []
     for index in range(len(dqn)):
-        alone = comparison(dqn[index : index + 1], base)
+        alone = _comparison(dqn[index : index + 1], base)
         rows.append({"training_seed": index, "reference": primary} | alone)
     return pd.DataFrame(rows)
 
@@ -156,7 +154,7 @@ def ablations(table: pd.DataFrame) -> pd.DataFrame:
         seeds = seeds_of(table, variant)
         rows.append(
             {"variant": variant, "question": question}
-            | comparison(waiting_cube(table, variant, seeds), waiting_cube(table, "dqn", seeds))
+            | _comparison(waiting_cube(table, variant, seeds), waiting_cube(table, "dqn", seeds))
         )
     return pd.DataFrame(rows)
 
@@ -168,7 +166,7 @@ def ppo_table(table: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(
         [
             {"description": PPO_DESCRIPTION, "reference": reference}
-            | comparison(ppo, waiting_cube(table, reference, seeds))
+            | _comparison(ppo, waiting_cube(table, reference, seeds))
             for reference in TUNED
         ]
     )
