@@ -3,8 +3,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from girona_traffic.controllers import LearnedController, MaxPressure
+from girona_traffic.controllers import LearnedController, MaxPressure, MaxRed
 from girona_traffic.env import JunctionState
+from girona_traffic.matrix import CONTROL_DIRECTORY
+from girona_traffic.training import load_controller
 
 
 def state(
@@ -88,3 +90,49 @@ def test_a_learned_controller_acts_with_its_policy() -> None:
 
     assert controller.name == "dqn"
     assert controller.act(observed).tolist() == [1]
+
+
+def test_a_maximum_red_serves_the_overdue_phase_and_otherwise_changes_nothing() -> None:
+    inner = LearnedController(lambda s: np.array([2]), name="dqn")
+    controller = MaxRed(inner, max_red=45)
+
+    assert controller.name == "dqn_max_red"
+    assert controller.act(state([[0, 0, 0]], current=[2], red=[[40, 30, 0]])).tolist() == [2]
+    assert controller.act(state([[0, 0, 0]], current=[2], red=[[50, 60, 0]])).tolist() == [1]
+    # nobody waits in the overdue phases
+    empty = state([[0, 0, 0]], current=[2], red=[[50, 60, 0]], vehicles=[[0, 0, 1]])
+    assert controller.act(empty).tolist() == [2]
+
+
+def test_the_maximum_red_is_the_one_of_max_pressure() -> None:
+    generator = np.random.default_rng(0)
+    for _ in range(50):
+        observed = state(
+            generator.integers(0, 9, (10, 3)),
+            current=generator.integers(0, 3, 10),
+            red=generator.integers(0, 120, (10, 3)),
+            vehicles=generator.integers(0, 3, (10, 3)),
+        )
+        wrapped = MaxRed(MaxPressure(), max_red=45).act(observed)
+        assert wrapped.tolist() == MaxPressure(max_red=45).act(observed).tolist()
+
+
+def test_the_trained_dqn_starves_a_lone_vehicle_and_the_maximum_red_serves_it() -> None:
+    """State of development episode `surge` 15011 (training seed 1), frozen for 3500 s.
+
+    One vehicle waits at a red light with the rest of the junction empty. The waiting time and
+    the timers are at their caps, so the observation, and the greedy action, never change.
+    """
+    dqn, _ = load_controller(CONTROL_DIRECTORY / "checkpoints" / "dqn_seed1.pt")
+    observed = state([[1, 0]], current=[1], red=[[300, 300]], vehicles=[[1, 0]])
+    observed.features[0, 0, :4] = [0.1, 0.1, 0.1, 5.0]
+    padded = JunctionState(
+        features=np.pad(observed.features, ((0, 0), (0, 1), (0, 0))),
+        mask=np.array([[True, True, False]]),
+        exists=np.array([[True, True, False]]),
+        pressure=np.array([[1, 0, 0]]),
+        vehicle_pressure=np.array([[1, 0, 0]]),
+    )
+
+    assert dqn.act(padded).tolist() == [1]
+    assert MaxRed(dqn, max_red=45).act(padded).tolist() == [0]
