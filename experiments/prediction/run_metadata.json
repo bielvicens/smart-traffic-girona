@@ -1,20 +1,24 @@
 {
   "target": "queue_length",
-  "metrics": [
-    "mae",
-    "rmse",
-    "r2"
+  "seeds_by_split": {
+    "train": [
+      42,
+      43,
+      44
+    ],
+    "validation": [
+      45
+    ],
+    "test": [
+      46
+    ]
+  },
+  "excluded_scenarios": [
+    "variable"
   ],
-  "models": [
-    "historical_mean",
-    "lstm",
-    "persistence",
-    "random_forest",
-    "xgboost"
-  ],
-  "horizons_minutes": [
-    5,
-    10,
-    15
-  ]
+  "selected_on_validation": {
+    "5": "lstm",
+    "10": "lstm",
+    "15": "lstm"
+  }
 }

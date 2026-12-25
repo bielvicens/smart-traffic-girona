@@ -1,0 +1,22 @@
+| treatment | training_seed | reference | change_percent | low | high |
+|---|---|---|---|---|---|
+| dqn | 0 | max_pressure | -22.06 | -24.73 | -18.91 |
+| dqn | 1 | max_pressure | -19.12 | -22.87 | -14.58 |
+| dqn | 2 | max_pressure | -18.43 | -21.85 | -14.54 |
+| dqn | 3 | max_pressure | -15.76 | -20.05 | -10.84 |
+| dqn | 4 | max_pressure | -22.18 | -23.84 | -20.51 |
+| dqn_max_red | 0 | max_pressure | -14.05 | -17.37 | -10.14 |
+| dqn_max_red | 1 | max_pressure | -16.18 | -18.58 | -13.45 |
+| dqn_max_red | 2 | max_pressure | -16.81 | -19.12 | -14.70 |
+| dqn_max_red | 3 | max_pressure | -16.34 | -18.43 | -14.65 |
+| dqn_max_red | 4 | max_pressure | -15.17 | -18.02 | -11.54 |
+| dqn_occfix | 0 | max_pressure | -20.03 | -23.78 | -15.52 |
+| dqn_occfix | 1 | max_pressure | -14.86 | -20.25 | -8.71 |
+| dqn_occfix | 2 | max_pressure | -18.76 | -21.87 | -15.08 |
+| dqn_occfix | 3 | max_pressure | -22.55 | -25.08 | -19.71 |
+| dqn_occfix | 4 | max_pressure | -20.72 | -23.70 | -17.50 |
+| dqn_occfix_max_red | 0 | max_pressure | -11.68 | -16.02 | -6.53 |
+| dqn_occfix_max_red | 1 | max_pressure | -15.93 | -17.85 | -14.18 |
+| dqn_occfix_max_red | 2 | max_pressure | -15.95 | -18.51 | -13.48 |
+| dqn_occfix_max_red | 3 | max_pressure | -16.59 | -18.66 | -14.77 |
+| dqn_occfix_max_red | 4 | max_pressure | -16.35 | -18.37 | -14.20 |

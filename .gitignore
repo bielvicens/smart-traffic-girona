@@ -40,5 +40,16 @@ simulation/generated/
 
 # Experiment artifacts
 models/**
+experiments/control/pilot/checkpoints/
+experiments/control/logs/
+experiments/control/results_dev.csv
+experiments/control/*.partial
 experiments/**/artifacts/
 experiments/**/runs/
+experiments/prediction/predictions.csv
+/runs/
+
+# Packaging
+*.egg-info/
+build/
+dist/
