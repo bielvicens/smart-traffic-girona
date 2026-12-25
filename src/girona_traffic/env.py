@@ -25,6 +25,7 @@ OBSERVATIONS = ("per_phase", "aggregated")
 class JunctionState:
     features: np.ndarray  # (junctions, phases, FEATURES) float32
     mask: np.ndarray  # (junctions, phases) bool, valid actions
+    exists: np.ndarray  # (junctions, phases) bool, phases the junction has
     pressure: np.ndarray  # (junctions, phases) float32, halted vehicles
     vehicle_pressure: np.ndarray  # the same counting every vehicle
 
@@ -288,6 +289,7 @@ class TrafficEnv:
         pressure = np.zeros(shape, dtype=np.float32)
         vehicle_pressure = np.zeros(shape, dtype=np.float32)
         mask = np.zeros(shape, dtype=bool)
+        exists = np.zeros(shape, dtype=bool)
         for j, (machine, phases) in enumerate(zip(self.machines, self._phases, strict=True)):
             for p, phase in enumerate(phases):
                 current = p == machine.phase
@@ -301,9 +303,11 @@ class TrafficEnv:
                 pressure[j, p] = phase_pressure(phase, readings)
                 vehicle_pressure[j, p] = phase_pressure(phase, readings, "vehicles")
                 mask[j, p] = current or machine.can_switch
+                exists[j, p] = True
         return JunctionState(
             features=features,
             mask=mask,
+            exists=exists,
             pressure=pressure,
             vehicle_pressure=vehicle_pressure,
         )

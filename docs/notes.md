@@ -47,3 +47,30 @@
   single vehicles wait over an hour and some never finish. The winner does not (longest wait 104 s).
   The full grid, with `unfinished` and `waiting_max`, is in `experiments/control/tuning.csv`. No
   maximum green was added.
+
+## Learning
+
+- DQN settings are those of the plan. PPO keeps the stable-baselines3 defaults except gamma 0.98,
+  learning rate 3e-4, one update per episode (720 decisions) and batches of 240.
+- Checkpoints are chosen on 8 development routes (`low`, `normal`, `peak`, `variable`; seeds 15000
+  and 15001), which also served to tune the baselines. Only the test seeds give unbiased figures.
+- `eval_every` is 25 episodes, plus an evaluation after the last one.
+
+## Timing and budget (i5-10300H, 4 cores, 4 processes at once, `scripts/benchmark.py --learning`)
+
+- Training episode with DQN updates: 12.3 s on average (9.9 to 16.8). Evaluation episode: 4.4 s.
+  Peak memory per process: 340 MB, flat over 120 reset/close cycles.
+- 17 runs x 200 episodes = 2.9 h, plus 17 x 64 validation episodes = 0.3 h: about 3.2 h, below the
+  4 h limit, so the number of episodes is not reduced. Final evaluation: about 40 min more.
+
+## Pilot (DQN, seed 0, 60 episodes, `experiments/control/pilot/`)
+
+Mean waiting time on the 8 validation routes: DQN 7.2 s, max-pressure 10.8 s, actuated 13.3 s, fixed
+tuned 22.2 s, imported plan 31.6 s. The gate (beat tuned fixed time) is passed without changing any
+hyperparameter. These are development routes used to choose the checkpoint: not a result to report.
+- Untrained DQN networks (seeds 0-5) range from 24 s to 4640 s on the same routes, some with a
+  gridlocked network; the pilot's seed 0 gives 1414 s before training. The 7.2 s is learned. An
+  untrained-network row is worth reporting: some random networks already behave like a rough
+  queue-serving rule, so seeds matter.
+- PPO was checked for 40 episodes (seed 0): mean reward went from -0.085 to about -0.03 and the
+  waiting time of its greedy policy from 4564 s (2 episodes) to 136 s. It learns far more slowly.
