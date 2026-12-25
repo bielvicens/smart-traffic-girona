@@ -23,6 +23,7 @@ def test_the_variants_of_the_experiment_matrix() -> None:
         "dqn_normal": ("dqn", "queue", "per_phase", "normal"),
         "dqn_aggregated": ("dqn", "queue", "aggregated", "mixed"),
         "ppo": ("ppo", "queue", "per_phase", "mixed"),
+        "dqn_occfix": ("dqn", "queue", "per_phase_occfix", "mixed"),
     }
 
 
@@ -57,6 +58,7 @@ def test_validation_uses_eight_development_routes() -> None:
     [
         ("dqn", {"learning_starts": 50, "batch_size": 16}),
         ("dqn_aggregated", {"learning_starts": 50, "batch_size": 16}),
+        ("dqn_occfix", {"learning_starts": 50, "batch_size": 16}),
         ("ppo", {"batch_size": 10}),
     ],
 )

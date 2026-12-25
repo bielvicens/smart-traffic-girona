@@ -175,6 +175,35 @@ def test_aggregated_observation_hides_the_direction(small_scenario) -> None:
     assert not np.array_equal(totals, states["per_phase"].features)
 
 
+def test_the_corrected_occupancy_only_changes_its_own_feature(small_scenario) -> None:
+    """SUMO returns a fraction; the observation of the test divided it by 100 once more."""
+
+    def observe(observation):
+        env = TrafficEnv(observation=observation)
+        outgoing = env._phases[0][0].outgoing
+        features, occupancy = [], []
+        try:
+            env.reset(small_scenario, seed=7)
+            for _ in range(80):
+                state, _, _ = env.step(np.zeros(10, dtype=int))
+                features.append(state.features)
+                occupancy.append([env.sumo.lane.getLastStepOccupancy(x) for x in outgoing])
+        finally:
+            env.close()
+        return np.array(features), np.array(occupancy)
+
+    original, occupancy = observe("per_phase")
+    corrected, _ = observe("per_phase_occfix")
+
+    others = [0, 1, 2, 3, 5, 6]
+    assert np.array_equal(corrected[..., others], original[..., others])
+    assert occupancy.max() > 0.05
+    # the observation of the existing checkpoints stays as it was
+    assert original[:, 0, 0, 4] == pytest.approx(occupancy.mean(axis=1) / 100)
+    assert corrected[:, 0, 0, 4] == pytest.approx(np.minimum(occupancy, 1).mean(axis=1))
+    assert corrected[..., 4].max() <= 1
+
+
 @pytest.mark.parametrize("option", [{"reward": "speed"}, {"observation": "pixels"}])
 def test_unknown_options_are_an_error(option) -> None:
     with pytest.raises(ValueError):

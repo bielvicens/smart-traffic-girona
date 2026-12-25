@@ -27,7 +27,7 @@ from girona_traffic.tuning import build_baseline
 
 BASELINES = ("fixed_default", "fixed", "actuated", "max_pressure")
 # trained weights run under the maximum red of max-pressure: controller -> trained variant
-SAFEGUARDED = {"dqn_max_red": "dqn"}
+SAFEGUARDED = {"dqn_max_red": "dqn", "dqn_occfix_max_red": "dqn_occfix"}
 VARIANT_DEMAND_SEEDS = 10  # every variant but the main one, evaluated on the first ten
 KEY_COLUMNS = ("controller", "training_seed", "scenario", "demand_seed")
 RESULT_COLUMNS = (
@@ -215,9 +215,9 @@ def evaluate(
     return len(pending)
 
 
-def require_finished(control_dir: Path, episodes: int) -> None:
+def require_finished(control_dir: Path, episodes: int, runs=MATRIX) -> None:
     """A half-trained run must not be evaluated."""
-    pending = pending_runs(MATRIX, control_dir, episodes)
+    pending = pending_runs(runs, control_dir, episodes)
     if pending:
         names = ", ".join(map(str, pending))
         raise RuntimeError(f"{len(pending)} runs of the matrix are not finished: {names}")

@@ -17,6 +17,7 @@ from girona_traffic.evaluation import (
     require_finished,
     run_job,
 )
+from girona_traffic.matrix import Run
 from girona_traffic.training import run_paths
 
 BASELINES = {
@@ -106,6 +107,8 @@ def test_missing_weights_stop_the_evaluation_before_it_starts(tmp_path) -> None:
 
 
 def test_a_half_trained_matrix_is_not_evaluated(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="1 runs .* dqn_occfix_seed3"):
+        require_finished(tmp_path, 200, [Run("dqn_occfix", 3)])
     with pytest.raises(RuntimeError, match="17 runs"):
         require_finished(tmp_path, 200)
 
