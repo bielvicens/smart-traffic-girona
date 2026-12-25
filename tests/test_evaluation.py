@@ -147,3 +147,31 @@ def test_a_learned_episode_uses_its_weights_and_observation(
     assert observations == ["aggregated"]
     assert len(row["checkpoint_sha256"]) == 64
     assert (row["training_seed"], row["completed"] + row["unfinished"]) == ("1", 200)
+
+
+def test_the_safeguarded_dqn_runs_the_weights_of_the_dqn_under_the_baseline_maximum_red(
+    small_scenario, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(evaluation, "load_scenario", lambda name: small_scenario)
+    checkpoint = run_paths("dqn", 1, tmp_path)[1]
+    checkpoint.parent.mkdir(parents=True)
+    DQNAgent(2).save(checkpoint, "dqn")
+    controllers = []
+    real = evaluation.run_episode
+
+    def episode(controller, *args, **kwargs):
+        controllers.append(controller)
+        return real(controller, *args, **kwargs)
+
+    monkeypatch.setattr(evaluation, "run_episode", episode)
+
+    rows = [
+        run_job(EvaluationJob(name, 1, "small", 7), tmp_path, BASELINES)
+        for name in ("dqn", "dqn_max_red")
+    ]
+
+    assert [c.name for c in controllers] == ["dqn", "dqn_max_red"]
+    assert controllers[1].max_red == BASELINES["max_pressure"]["params"]["max_red"]
+    assert [row["controller"] for row in rows] == ["dqn", "dqn_max_red"]
+    assert rows[0]["checkpoint_sha256"] == rows[1]["checkpoint_sha256"] != ""
+    assert rows[0]["waiting_time"] != rows[1]["waiting_time"]

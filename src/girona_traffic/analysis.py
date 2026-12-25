@@ -50,14 +50,16 @@ def seeds_of(table: pd.DataFrame, controller: str) -> list[int]:
     return sorted(table[table.controller == controller].demand_seed.unique())
 
 
-def waiting_cube(table: pd.DataFrame, controller: str, demand_seeds: list[int]) -> np.ndarray:
-    """(training seeds, demand seeds, scenarios) waiting times of a controller."""
+def waiting_cube(
+    table: pd.DataFrame, controller: str, demand_seeds: list[int], values: str = "waiting_time"
+) -> np.ndarray:
+    """(training seeds, demand seeds, scenarios) waiting times, or `values`, of a controller."""
     rows = table[(table.controller == controller) & table.demand_seed.isin(demand_seeds)]
     pivot = rows.pivot(
-        index=["training_seed", "demand_seed"], columns="scenario", values="waiting_time"
+        index=["training_seed", "demand_seed"], columns="scenario", values=values
     ).sort_index()
-    values = pivot[list(TEST_SCENARIOS)].to_numpy()
-    return values.reshape(-1, len(demand_seeds), len(TEST_SCENARIOS))
+    cube = pivot[list(TEST_SCENARIOS)].to_numpy()
+    return cube.reshape(-1, len(demand_seeds), len(TEST_SCENARIOS))
 
 
 def verdict(low: float, high: float) -> str:
@@ -69,7 +71,7 @@ def verdict(low: float, high: float) -> str:
     return "no evidence of a difference"
 
 
-def _comparison(treatment: np.ndarray, reference: np.ndarray) -> dict:
+def comparison(treatment: np.ndarray, reference: np.ndarray) -> dict:
     change, low, high = bootstrap_change(treatment, reference)
     return {"change_percent": change, "low": low, "high": high, "verdict": verdict(low, high)}
 
@@ -103,24 +105,26 @@ def comparisons(table: pd.DataFrame, primary: str) -> pd.DataFrame:
             role = "outside the common rules"
         rows.append(
             {"reference": reference, "role": role}
-            | _comparison(dqn, waiting_cube(table, reference, seeds))
+            | comparison(dqn, waiting_cube(table, reference, seeds))
         )
     return pd.DataFrame(rows)
 
 
-def per_scenario(table: pd.DataFrame) -> pd.DataFrame:
+def per_scenario(
+    table: pd.DataFrame, treatment: str = "dqn", references: tuple[str, ...] = TUNED
+) -> pd.DataFrame:
     """DQN against each tuned baseline, with Holm-corrected paired Wilcoxon tests."""
-    seeds = seeds_of(table, "dqn")
-    dqn = waiting_cube(table, "dqn", seeds)
+    seeds = seeds_of(table, treatment)
+    dqn = waiting_cube(table, treatment, seeds)
     frames = []
-    for reference in TUNED:
+    for reference in references:
         base = waiting_cube(table, reference, seeds)
         rows = []
         for index, scenario in enumerate(TEST_SCENARIOS):
             column = slice(index, index + 1)
             rows.append(
                 {"reference": reference, "scenario": scenario}
-                | _comparison(dqn[..., column], base[..., column])
+                | comparison(dqn[..., column], base[..., column])
                 | {
                     "p_wilcoxon": paired_wilcoxon(
                         dqn.mean(axis=0)[:, index], base.mean(axis=0)[:, index]
@@ -133,14 +137,14 @@ def per_scenario(table: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
-def per_training_seed(table: pd.DataFrame, primary: str) -> pd.DataFrame:
+def per_training_seed(table: pd.DataFrame, primary: str, treatment: str = "dqn") -> pd.DataFrame:
     """Every training run of the DQN on its own, so that the worst one is visible."""
-    seeds = seeds_of(table, "dqn")
-    dqn = waiting_cube(table, "dqn", seeds)
+    seeds = seeds_of(table, treatment)
+    dqn = waiting_cube(table, treatment, seeds)
     base = waiting_cube(table, primary, seeds)
     rows = []
     for index in range(len(dqn)):
-        alone = _comparison(dqn[index : index + 1], base)
+        alone = comparison(dqn[index : index + 1], base)
         rows.append({"training_seed": index, "reference": primary} | alone)
     return pd.DataFrame(rows)
 
@@ -152,7 +156,7 @@ def ablations(table: pd.DataFrame) -> pd.DataFrame:
         seeds = seeds_of(table, variant)
         rows.append(
             {"variant": variant, "question": question}
-            | _comparison(waiting_cube(table, variant, seeds), waiting_cube(table, "dqn", seeds))
+            | comparison(waiting_cube(table, variant, seeds), waiting_cube(table, "dqn", seeds))
         )
     return pd.DataFrame(rows)
 
@@ -164,7 +168,7 @@ def ppo_table(table: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(
         [
             {"description": PPO_DESCRIPTION, "reference": reference}
-            | _comparison(ppo, waiting_cube(table, reference, seeds))
+            | comparison(ppo, waiting_cube(table, reference, seeds))
             for reference in TUNED
         ]
     )
@@ -194,6 +198,10 @@ def analyze(results: Path, control_json: Path, out_dir: Path, jobs=None) -> None
         "ablations": ablations(table),
         "ppo": ppo_table(table),
     }
+    write_tables(frames, out_dir)
+
+
+def write_tables(frames: dict[str, pd.DataFrame], out_dir: Path) -> None:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, frame in frames.items():
