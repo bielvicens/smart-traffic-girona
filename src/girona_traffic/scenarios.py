@@ -13,15 +13,22 @@ import xml.etree.ElementTree as element_tree
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIRECTORY = PROJECT_ROOT / "configs" / "scenarios"
 SIMULATION_DIRECTORY = PROJECT_ROOT / "simulation"
 NETWORK_FILE = SIMULATION_DIRECTORY / "girona_gran_via_eixample.net.xml"
 # Part of every demand file name: bump it when the generation below changes.
-GENERATOR_VERSION = 2
+GENERATOR_VERSION = 3
 # A departure position is drawn anywhere on the origin edge. On an edge shorter than a
 # vehicle plus its minimum gap, the vehicle is inserted on top of another one.
 MIN_ORIGIN_METRES = 7.5
+
+# "low" to "variable" lie within the training range; the last three are never trained on.
+TEST_SCENARIOS = ("low", "normal", "peak", "variable", "incident", "surge", "directional")
+TRAINING_BLOCK_SECONDS = 1200
+TRAINING_PERIODS = (2.0, 12.0)  # seconds between departures
 
 
 @dataclass(frozen=True)
@@ -51,6 +58,8 @@ class Scenario:
     min_distance_meters: int
     incident: Incident | None = None
     routes: Path | None = None  # fixed demand file, used instead of generating one
+    angle: float = 90.0  # preferred direction of travel, degrees from north
+    angle_factor: float = 1.0  # 1 means no preferred direction
 
     def route_file_for_seed(self, seed: int) -> Path:
         # the signature keeps a cached file from being reused for a different demand
@@ -60,6 +69,8 @@ class Scenario:
             self.demand_blocks,
             self.fringe_factor,
             self.min_distance_meters,
+            self.angle,
+            self.angle_factor,
         )
         signature = hashlib.sha256(repr(parameters).encode()).hexdigest()[:8]
         return SIMULATION_DIRECTORY / "generated" / f"{self.name}_seed_{seed}_{signature}.rou.xml"
@@ -144,9 +155,38 @@ def load_scenario(name: str) -> Scenario:
         fringe_factor=config["fringe_factor"],
         min_distance_meters=config["min_distance_meters"],
         incident=incident,
+        angle=config.get("angle", 90.0),
+        angle_factor=config.get("angle_factor", 1.0),
     )
     validate_scenario(scenario)
     return scenario
+
+
+def block_seed(seed: int, block: int) -> int:
+    """randomTrips seed of one demand block, independent between seeds and blocks."""
+    return int(np.random.SeedSequence([seed, block]).generate_state(1)[0] >> 1)
+
+
+def sample_training_scenario(seed: int) -> Scenario:
+    """An hour of three 20-minute blocks, each with a log-uniform departure period."""
+    generator = np.random.default_rng(np.random.SeedSequence([seed, 1000]))
+    periods = np.exp(generator.uniform(*np.log(TRAINING_PERIODS), size=3))
+    return Scenario(
+        name="train",
+        description="Random demand used for training.",
+        duration_seconds=3 * TRAINING_BLOCK_SECONDS,
+        seed=seed,
+        demand_blocks=tuple(
+            DemandBlock(
+                index * TRAINING_BLOCK_SECONDS,
+                (index + 1) * TRAINING_BLOCK_SECONDS,
+                round(float(period), 3),
+            )
+            for index, period in enumerate(periods)
+        ),
+        fringe_factor="max",
+        min_distance_meters=250,
+    )
 
 
 def validate_scenario(scenario: Scenario) -> None:
@@ -245,6 +285,10 @@ def generate_route_file(scenario: Scenario, output_file: Path, seed: int) -> Non
         str(NETWORK_FILE),
         "--fringe-factor",
         scenario.fringe_factor,
+        "--angle",
+        str(scenario.angle),
+        "--angle-factor",
+        str(scenario.angle_factor),
     ]
     with tempfile.TemporaryDirectory() as temporary_directory:
         temporary_path = Path(temporary_directory)
@@ -270,7 +314,7 @@ def generate_route_file(scenario: Scenario, output_file: Path, seed: int) -> Non
                 "--min-distance",
                 str(scenario.min_distance_meters),
                 "--seed",
-                str(seed + index),
+                str(block_seed(seed, index)),
                 "--validate",
                 "--remove-loops",
                 "--random-departpos",

@@ -28,3 +28,11 @@
   there were inserted on top of each other and teleported.
 - The queue-forecasting data set in `data/processed/` was collected with the demand generator of
   tag `v1.0`. The current generator produces different vehicles for the same seed.
+- `surge` uses a 1.5 s period. At 1.2 s the imported plan and max-pressure left the network far from
+  empty after 7200 s (development seeds 15000-15002); at 1.5 s every baseline tried completed at
+  least 95% of the trips. The rule was applied to all baselines, not only to fixed time.
+- `directional` keeps angle factor 5: its dominant origin quadrant (south-west) holds 43.6% of the
+  trips. A factor of 20 gives 43.5%, because `randomTrips` weights edges by the angle difference
+  times the factor, so large factors barely change the proportions.
+- Test demand is not generated yet. Generate it after the protocol commit with
+  `python scripts/prepare_routes.py --splits test`.
