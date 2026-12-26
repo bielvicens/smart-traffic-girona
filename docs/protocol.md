@@ -134,8 +134,8 @@ The plan changed twice before being run, always after the test:
 
 | Version | Commit (25 December 2026) | Primary comparison | Why it changed |
 |---|---|---|---|
-| 1 | `a54ec13`, 13:59 | `dqn_max_red` against max-pressure, **seven** scenarios, estimator of the test; without `surge` as secondary | |
-| 2 | `3ae3854`, 14:27 | `dqn_occfix_max_red` against max-pressure, **without `surge`**, estimator of the test | The occupancy was corrected and the demand seeds went from 20 to 50. The estimator of the test turned out to be biased when locks are rare (below), so `surge` was taken out |
+| 1 | `675c9d5`, 13:59 | `dqn_max_red` against max-pressure, **seven** scenarios, estimator of the test; without `surge` as secondary | |
+| 2 | `cd2b132`, 14:27 | `dqn_occfix_max_red` against max-pressure, **without `surge`**, estimator of the test | The occupancy was corrected and the demand seeds went from 20 to 50. The estimator of the test turned out to be biased when locks are rare (below), so `surge` was taken out |
 | 3 | this one | `dqn_occfix_max_red` against max-pressure, **seven** scenarios, geometric mean | An independent review asked for a primary comparison over the seven scenarios, so that `surge`, where the DQN failed, is in it. The estimator is replaced instead of the scenario |
 
 Version 3 was written while `dqn_occfix` was training. None of its results was used.

@@ -158,9 +158,9 @@ Everything ran on a 4-core laptop CPU, without a GPU.
 
 ## 6. Protocol
 
-The protocol was committed (`79fc06f`) before any test demand was generated, and is not registered
+The protocol was committed (`2d10205`) before any test demand was generated, and is not registered
 anywhere else: the local git history is the only evidence of the order, without an external
-timestamp.
+timestamp. Commit messages were edited afterwards, which changed the hashes; file contents, order and dates did not change.
 
 - **Primary comparison:** DQN against max-pressure, chosen as the best baseline on development
   demand. Change of waiting time per demand seed and scenario, averaged over the 20 test seeds and 7
@@ -273,9 +273,9 @@ The plan changed twice before being run, both times after the test:
 
 | Version (commit) | Primary comparison |
 |---|---|
-| 1 (`a54ec13`) | `dqn_max_red` against max-pressure, seven scenarios, estimator of the test |
-| 2 (`3ae3854`) | `dqn_occfix_max_red` against max-pressure, without `surge`, estimator of the test |
-| 3 (`25e9350`) | `dqn_occfix_max_red` against max-pressure, seven scenarios, **geometric mean** |
+| 1 (`675c9d5`) | `dqn_max_red` against max-pressure, seven scenarios, estimator of the test |
+| 2 (`cd2b132`) | `dqn_occfix_max_red` against max-pressure, without `surge`, estimator of the test |
+| 3 (`4e9c12c`) | `dqn_occfix_max_red` against max-pressure, seven scenarios, **geometric mean** |
 
 Why the estimator changed: the original one averages one ratio per demand seed. A gridlock of the
 controller raises that ratio without limit, while a gridlock of the reference lowers it by 100 % at
