@@ -112,6 +112,13 @@ Synthetic, uncalibrated demand; one small network; passenger cars only; the DQN 
 on a lane; five training seeds. The confirmation was planned after the test. A controller that can
 gridlock is not deployable.
 
+## Use of AI
+
+An AI assistant was used throughout the rebuild of this project, including to implement the code,
+run the experiments, draft the report, carry out independent reviews and automate the Git and
+GitHub workflow. I set the goals and made the scope decisions, including diagnosing the gridlocks
+and confirming the fix on new demand.
+
 ## Licence
 
 Code under the [MIT License](LICENSE). The road network derives from OpenStreetMap data,
